@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lưu chuyển tiền</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --primary: #1a73e8;
+      --danger: #dc2626;
+      --text: #1f2937;
+      --border: #d1d5db;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+    .container {
+      max-width: 520px; margin: 0 auto; background: var(--card);
+      border-radius: 12px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+    }
+    .header-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; gap: 10px; }
+    h1 { margin: 0; font-size: 19px; color: var(--primary); }
+    .btn-back {
+      padding: 7px 12px; background: #f3f4f6; color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    .form-group { margin-bottom: 14px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #374151; }
+    label .req { color: var(--danger); }
+    input, select, textarea {
+      width: 100%; padding: 10px 12px; border: 1px solid var(--border);
+      border-radius: 8px; font-size: 15px; background: #fff; color: var(--text);
+    }
+    textarea { resize: vertical; min-height: 68px; }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); }
+    .amount-input { font-weight: 700; color: var(--primary); text-align: right; }
+    .btn-submit {
+      width: 100%; padding: 12px; background: var(--primary); color: #fff;
+      border: none; border-radius: 8px; font-size: 15px; font-weight: 700; cursor: pointer; margin-top: 6px;
+    }
+    .btn-submit:disabled { opacity: 0.6; cursor: not-allowed; }
+    .msg { margin-top: 12px; padding: 10px 12px; border-radius: 8px; font-size: 14px; display: none; }
+    .msg.success { display: block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+    .msg.error { display: block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header-bar">
+      <h1>Lưu chuyển tiền nội bộ</h1>
+      <button type="button" id="backBtn" class="btn-back">← Quay lại</button>
+    </div>
+
+    <form id="transferForm">
+      <div class="form-group">
+        <label for="fromAccount">Tài khoản chuyển <span class="req">*</span></label>
+        <select id="fromAccount" required>
+          <option value="">Đang tải danh sách tài khoản...</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="toAccount">Tài khoản nhận <span class="req">*</span></label>
+        <select id="toAccount" required>
+          <option value="">Đang tải danh sách tài khoản...</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="amountDisplay">Số tiền chuyển (VNĐ) <span class="req">*</span></label>
+        <input type="text" id="amountDisplay" class="amount-input" inputmode="numeric" placeholder="0" required />
+      </div>
+
+      <div class="form-group">
+        <label for="transferDate">Ngày chuyển <span class="req">*</span></label>
+        <input type="date" id="transferDate" required />
+      </div>
+
+      <div class="form-group">
+        <label for="note">Ghi chú</label>
+        <textarea id="note" placeholder="VD: Gộp tiền thanh toán đơn hàng nhà cung cấp..."></textarea>
+      </div>
+
+      <button type="submit" id="submitBtn" class="btn-submit">Xác nhận chuyển tiền</button>
+    </form>
+
+    <div id="msgBox" class="msg"></div>
+  </div>
+
+  <script src="attendance.js"></script>
+</body>
+</html>
