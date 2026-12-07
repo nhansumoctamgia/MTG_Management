@@ -617,13 +617,16 @@ function initDetailPage() {
 // ─── 1. Trang Insert khoản chi (expense.html) ────────────────────────────────
 
 function initExpensePage() {
+  const NEW_RECIPIENT_VALUE = '__NEW__';
+
   const el = {
     backBtn: getEl('backBtn'),
     form: getEl('expenseForm'),
     description: getEl('description'),
     amountDisplay: getEl('amountDisplay'),
     recipient: getEl('recipient'),
-    recipientList: getEl('recipientList'),
+    newRecipientGroup: getEl('newRecipientGroup'),
+    newRecipientName: getEl('newRecipientName'),
     accountName: getEl('accountName'),
     submitBtn: getEl('submitBtn'),
     msgBox: getEl('msgBox')
@@ -641,21 +644,38 @@ function initExpensePage() {
     el.msgBox.textContent = '';
   }
 
-  function renderRecipientDatalist(recipients) {
-    if (!el.recipientList) return;
-    el.recipientList.innerHTML = '';
-    (Array.isArray(recipients) ? recipients : []).forEach((item) => {
-      const name = typeof item === 'string' ? item : item.name;
-      const role = typeof item === 'object' && item.role ? ` (${item.role})` : '';
-      if (!name) return;
-      const opt = document.createElement('option');
-      opt.value = name;
-      if (role) opt.label = `${name}${role}`;
-      el.recipientList.appendChild(opt);
+  function toggleNewRecipientInput() {
+    const isNew = el.recipient.value === NEW_RECIPIENT_VALUE;
+    el.newRecipientGroup.classList.toggle('hidden', !isNew);
+    el.newRecipientName.required = isNew;
+    if (!isNew) {
+      el.newRecipientName.value = '';
+    } else {
+      el.newRecipientName.focus();
+    }
+  }
+
+  function renderRecipientDropdown(recipients, selectedValue = '') {
+    populateSelect(el.recipient, recipients, {
+      placeholder: '-- Chọn người nhận --',
+      getValue: (r) => (typeof r === 'string' ? r : r.name),
+      getLabel: (r) => {
+        if (typeof r === 'string') return r;
+        return r.role ? `${r.name} (${r.role})` : r.name;
+      },
+      selectedValue
     });
+
+    const newOpt = document.createElement('option');
+    newOpt.value = NEW_RECIPIENT_VALUE;
+    newOpt.textContent = '+ Thêm người nhận mới...';
+    el.recipient.appendChild(newOpt);
+
+    toggleNewRecipientInput();
   }
 
   el.backBtn?.addEventListener('click', () => navigateBack('finance.html'));
+  el.recipient.addEventListener('change', toggleNewRecipientInput);
   attachCurrencyInput(el.amountDisplay);
 
   async function loadInitData({ forceRefresh = false } = {}) {
@@ -670,9 +690,10 @@ function initExpensePage() {
         getLabel: (a) => a.account_name
       });
 
-      renderRecipientDatalist(knownRecipients);
+      renderRecipientDropdown(knownRecipients);
     } catch {
       populateSelect(el.accountName, [], { placeholder: 'Lỗi tải tài khoản' });
+      populateSelect(el.recipient, [], { placeholder: 'Lỗi tải người nhận' });
     }
   }
 
@@ -681,14 +702,21 @@ function initExpensePage() {
     hideMsg();
 
     const amount = parseVND(el.amountDisplay.value);
-    const recipientName = el.recipient.value.trim();
+    const isNewRecipient = el.recipient.value === NEW_RECIPIENT_VALUE;
+    const recipientName = isNewRecipient
+      ? el.newRecipientName.value.trim()
+      : el.recipient.value.trim();
 
     if (amount <= 0) {
       showMsg('Vui lòng nhập mức chi lớn hơn 0.', 'error');
       return;
     }
     if (!recipientName) {
-      showMsg('Vui lòng nhập hoặc chọn người nhận.', 'error');
+      showMsg('Vui lòng chọn hoặc nhập tên người nhận.', 'error');
+      return;
+    }
+    if (!el.accountName.value) {
+      showMsg('Vui lòng chọn tài khoản chi.', 'error');
       return;
     }
 
@@ -710,14 +738,13 @@ function initExpensePage() {
       if (json.status === 'success') {
         showMsg(json.message || 'Đã lưu khoản chi thành công!', 'success');
 
-        // Nếu backend vừa thêm người nhận mới vào Users -> cập nhật ngay vào danh sách gợi ý & làm mới cache
         if (json.data?.is_new_recipient_added) {
           knownRecipients.push({ name: recipientName, role: 'Nhà Cung Cấp' });
-          renderRecipientDatalist(knownRecipients);
           try { sessionStorage.removeItem(FINANCE_INIT_CACHE_KEY); } catch {}
         }
 
         el.form.reset();
+        renderRecipientDropdown(knownRecipients);
       } else {
         showMsg(json.message || 'Không thể lưu khoản chi.', 'error');
       }
