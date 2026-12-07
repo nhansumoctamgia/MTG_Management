@@ -617,16 +617,13 @@ function initDetailPage() {
 // ─── 1. Trang Insert khoản chi (expense.html) ────────────────────────────────
 
 function initExpensePage() {
-  const NEW_RECIPIENT_VALUE = '__NEW__';
-
   const el = {
     backBtn: getEl('backBtn'),
     form: getEl('expenseForm'),
     description: getEl('description'),
     amountDisplay: getEl('amountDisplay'),
     recipient: getEl('recipient'),
-    newRecipientGroup: getEl('newRecipientGroup'),
-    newRecipientName: getEl('newRecipientName'),
+    recipientList: getEl('recipientList'),
     accountName: getEl('accountName'),
     submitBtn: getEl('submitBtn'),
     msgBox: getEl('msgBox')
@@ -644,38 +641,21 @@ function initExpensePage() {
     el.msgBox.textContent = '';
   }
 
-  function toggleNewRecipientInput() {
-    const isNew = el.recipient.value === NEW_RECIPIENT_VALUE;
-    el.newRecipientGroup.classList.toggle('hidden', !isNew);
-    el.newRecipientName.required = isNew;
-    if (!isNew) {
-      el.newRecipientName.value = '';
-    } else {
-      el.newRecipientName.focus();
-    }
-  }
-
-  function renderRecipientDropdown(recipients, selectedValue = '') {
-    populateSelect(el.recipient, recipients, {
-      placeholder: '-- Chọn người nhận --',
-      getValue: (r) => (typeof r === 'string' ? r : r.name),
-      getLabel: (r) => {
-        if (typeof r === 'string') return r;
-        return r.role ? `${r.name} (${r.role})` : r.name;
-      },
-      selectedValue
+  function renderRecipientDatalist(recipients) {
+    if (!el.recipientList) return;
+    el.recipientList.innerHTML = '';
+    (Array.isArray(recipients) ? recipients : []).forEach((item) => {
+      const name = typeof item === 'string' ? item : item.name;
+      const role = typeof item === 'object' && item.role ? ` (${item.role})` : '';
+      if (!name) return;
+      const opt = document.createElement('option');
+      opt.value = name;
+      if (role) opt.label = `${name}${role}`;
+      el.recipientList.appendChild(opt);
     });
-
-    const newOpt = document.createElement('option');
-    newOpt.value = NEW_RECIPIENT_VALUE;
-    newOpt.textContent = '+ Thêm người nhận mới...';
-    el.recipient.appendChild(newOpt);
-
-    toggleNewRecipientInput();
   }
 
   el.backBtn?.addEventListener('click', () => navigateBack('finance.html'));
-  el.recipient.addEventListener('change', toggleNewRecipientInput);
   attachCurrencyInput(el.amountDisplay);
 
   async function loadInitData({ forceRefresh = false } = {}) {
@@ -690,10 +670,9 @@ function initExpensePage() {
         getLabel: (a) => a.account_name
       });
 
-      renderRecipientDropdown(knownRecipients);
+      renderRecipientDatalist(knownRecipients);
     } catch {
       populateSelect(el.accountName, [], { placeholder: 'Lỗi tải tài khoản' });
-      populateSelect(el.recipient, [], { placeholder: 'Lỗi tải người nhận' });
     }
   }
 
@@ -702,17 +681,14 @@ function initExpensePage() {
     hideMsg();
 
     const amount = parseVND(el.amountDisplay.value);
-    const isNewRecipient = el.recipient.value === NEW_RECIPIENT_VALUE;
-    const recipientName = isNewRecipient
-      ? el.newRecipientName.value.trim()
-      : el.recipient.value.trim();
+    const recipientName = el.recipient.value.trim();
 
     if (amount <= 0) {
       showMsg('Vui lòng nhập mức chi lớn hơn 0.', 'error');
       return;
     }
     if (!recipientName) {
-      showMsg('Vui lòng chọn hoặc nhập tên người nhận.', 'error');
+      showMsg('Vui lòng nhập hoặc chọn người nhận.', 'error');
       return;
     }
     if (!el.accountName.value) {
@@ -740,11 +716,11 @@ function initExpensePage() {
 
         if (json.data?.is_new_recipient_added) {
           knownRecipients.push({ name: recipientName, role: 'Nhà Cung Cấp' });
+          renderRecipientDatalist(knownRecipients);
           try { sessionStorage.removeItem(FINANCE_INIT_CACHE_KEY); } catch {}
         }
 
         el.form.reset();
-        renderRecipientDropdown(knownRecipients);
       } else {
         showMsg(json.message || 'Không thể lưu khoản chi.', 'error');
       }
@@ -759,7 +735,6 @@ function initExpensePage() {
   loadInitData();
 }
 
-
 // ─── 2. Trang Insert khoản thu (income.html) ─────────────────────────────────
 
 function initIncomePage() {
@@ -767,6 +742,7 @@ function initIncomePage() {
     backBtn: getEl('backBtn'),
     form: getEl('incomeForm'),
     sender: getEl('sender'),
+    customerList: getEl('customerList'),
     amountDisplay: getEl('amountDisplay'),
     transferDate: getEl('transferDate'),
     projectName: getEl('projectName'),
@@ -775,6 +751,8 @@ function initIncomePage() {
     submitBtn: getEl('submitBtn'),
     msgBox: getEl('msgBox')
   };
+
+  let knownCustomers = [];
 
   function showMsg(text, type) {
     el.msgBox.textContent = text;
@@ -786,14 +764,31 @@ function initIncomePage() {
     el.msgBox.textContent = '';
   }
 
+  function renderCustomerDatalist(customers) {
+    if (!el.customerList) return;
+    el.customerList.innerHTML = '';
+    (Array.isArray(customers) ? customers : []).forEach((item) => {
+      const name = typeof item === 'string' ? item : item.name;
+      if (!name) return;
+      const meta = typeof item === 'object'
+        ? [item.category, item.address].filter(Boolean).join(' · ')
+        : '';
+      const opt = document.createElement('option');
+      opt.value = name;
+      if (meta) opt.label = `${name} (${meta})`;
+      el.customerList.appendChild(opt);
+    });
+  }
+
   el.backBtn?.addEventListener('click', () => navigateBack('finance.html'));
   attachCurrencyInput(el.amountDisplay);
 
-  async function loadInitData() {
+  async function loadInitData({ forceRefresh = false } = {}) {
     try {
-      const json = await fetchFinanceInitData();
+      const json = await fetchFinanceInitData({ forceRefresh });
       const projects = json.data?.projects || [];
       const accounts = json.data?.accounts || [];
+      knownCustomers = json.data?.customers || [];
 
       populateSelect(el.projectName, projects, {
         placeholder: '-- Chọn công trình --',
@@ -806,6 +801,8 @@ function initIncomePage() {
         getValue: (a) => a.account_name,
         getLabel: (a) => a.account_name
       });
+
+      renderCustomerDatalist(knownCustomers);
     } catch {
       populateSelect(el.projectName, [], { placeholder: 'Lỗi tải dữ liệu' });
       populateSelect(el.accountName, [], { placeholder: 'Lỗi tải dữ liệu' });
@@ -817,6 +814,12 @@ function initIncomePage() {
     hideMsg();
 
     const amount = parseVND(el.amountDisplay.value);
+    const senderName = el.sender.value.trim();
+
+    if (!senderName) {
+      showMsg('Vui lòng nhập hoặc chọn người chuyển.', 'error');
+      return;
+    }
     if (amount <= 0) {
       showMsg('Vui lòng nhập mức chuyển lớn hơn 0.', 'error');
       return;
@@ -827,7 +830,7 @@ function initIncomePage() {
 
     const payload = {
       action: 'insertIncome',
-      sender: el.sender.value.trim(),
+      sender: senderName,
       amount,
       transfer_date: el.transferDate.value,
       project_name: el.projectName.value,
@@ -839,7 +842,14 @@ function initIncomePage() {
     try {
       const json = await postJson(payload);
       if (json.status === 'success') {
-        showMsg('Đã lưu khoản thu thành công!', 'success');
+        showMsg(json.message || 'Đã lưu khoản thu thành công!', 'success');
+
+        if (json.data?.is_new_customer_added) {
+          knownCustomers.push({ name: senderName });
+          renderCustomerDatalist(knownCustomers);
+          try { sessionStorage.removeItem(FINANCE_INIT_CACHE_KEY); } catch {}
+        }
+
         el.form.reset();
         el.transferDate.value = getTodayISO();
       } else {

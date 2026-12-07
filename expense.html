@@ -64,12 +64,17 @@
         <input type="text" id="amountDisplay" class="amount-input" inputmode="numeric" placeholder="0" required />
       </div>
 
-      <div class="form-group">
-        <label for="recipient">Người nhận <span class="req">*</span></label>
-        <select id="recipient" required>
-          <option value="">Đang tải danh sách người nhận...</option>
-        </select>
-      </div>
+        <div class="form-group">
+          <label for="recipient">Người nhận <span class="req">*</span></label>
+          <input
+            type="text"
+            id="recipient"
+            list="recipientList"
+            autocomplete="off"
+            placeholder="Nhập hoặc chọn tên người nhận..."
+            required/>
+          <datalist id="recipientList"></datalist>
+        </div>
 
       <div id="newRecipientGroup" class="form-group hidden">
         <label for="newRecipientName">Tên người nhận / Nhà cung cấp mới <span class="req">*</span></label>
