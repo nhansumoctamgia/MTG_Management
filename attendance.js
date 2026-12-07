@@ -623,10 +623,13 @@ function initExpensePage() {
     description: getEl('description'),
     amountDisplay: getEl('amountDisplay'),
     recipient: getEl('recipient'),
+    recipientList: getEl('recipientList'),
     accountName: getEl('accountName'),
     submitBtn: getEl('submitBtn'),
     msgBox: getEl('msgBox')
   };
+
+  let knownRecipients = [];
 
   function showMsg(text, type) {
     el.msgBox.textContent = text;
@@ -638,18 +641,36 @@ function initExpensePage() {
     el.msgBox.textContent = '';
   }
 
+  function renderRecipientDatalist(recipients) {
+    if (!el.recipientList) return;
+    el.recipientList.innerHTML = '';
+    (Array.isArray(recipients) ? recipients : []).forEach((item) => {
+      const name = typeof item === 'string' ? item : item.name;
+      const role = typeof item === 'object' && item.role ? ` (${item.role})` : '';
+      if (!name) return;
+      const opt = document.createElement('option');
+      opt.value = name;
+      if (role) opt.label = `${name}${role}`;
+      el.recipientList.appendChild(opt);
+    });
+  }
+
   el.backBtn?.addEventListener('click', () => navigateBack('finance.html'));
   attachCurrencyInput(el.amountDisplay);
 
-  async function loadAccounts() {
+  async function loadInitData({ forceRefresh = false } = {}) {
     try {
-      const json = await fetchFinanceInitData();
+      const json = await fetchFinanceInitData({ forceRefresh });
       const accounts = json.data?.accounts || [];
+      knownRecipients = json.data?.recipients || [];
+
       populateSelect(el.accountName, accounts, {
         placeholder: '-- Chọn tài khoản chi --',
         getValue: (a) => a.account_name,
         getLabel: (a) => a.account_name
       });
+
+      renderRecipientDatalist(knownRecipients);
     } catch {
       populateSelect(el.accountName, [], { placeholder: 'Lỗi tải tài khoản' });
     }
@@ -660,8 +681,14 @@ function initExpensePage() {
     hideMsg();
 
     const amount = parseVND(el.amountDisplay.value);
+    const recipientName = el.recipient.value.trim();
+
     if (amount <= 0) {
       showMsg('Vui lòng nhập mức chi lớn hơn 0.', 'error');
+      return;
+    }
+    if (!recipientName) {
+      showMsg('Vui lòng nhập hoặc chọn người nhận.', 'error');
       return;
     }
 
@@ -673,7 +700,7 @@ function initExpensePage() {
       expense_date: getTodayISO(),
       description: el.description.value.trim(),
       amount,
-      recipient: el.recipient.value.trim(),
+      recipient: recipientName,
       account_name: el.accountName.value,
       created_by: getCurrentUserName()
     };
@@ -681,7 +708,15 @@ function initExpensePage() {
     try {
       const json = await postJson(payload);
       if (json.status === 'success') {
-        showMsg('Đã lưu khoản chi thành công!', 'success');
+        showMsg(json.message || 'Đã lưu khoản chi thành công!', 'success');
+
+        // Nếu backend vừa thêm người nhận mới vào Users -> cập nhật ngay vào danh sách gợi ý & làm mới cache
+        if (json.data?.is_new_recipient_added) {
+          knownRecipients.push({ name: recipientName, role: 'Nhà Cung Cấp' });
+          renderRecipientDatalist(knownRecipients);
+          try { sessionStorage.removeItem(FINANCE_INIT_CACHE_KEY); } catch {}
+        }
+
         el.form.reset();
       } else {
         showMsg(json.message || 'Không thể lưu khoản chi.', 'error');
@@ -694,8 +729,9 @@ function initExpensePage() {
     }
   });
 
-  loadAccounts();
+  loadInitData();
 }
+
 
 // ─── 2. Trang Insert khoản thu (income.html) ─────────────────────────────────
 
@@ -798,6 +834,9 @@ function initIncomePage() {
 
 function initOrderPage() {
   let deliveryTouched = false;
+  let paymentContentTouched = false;
+  let paymentAmountTouched = false;
+  let paymentDateTouched = false;
   let imagePayload = null;
 
   const el = {
@@ -814,6 +853,12 @@ function initOrderPage() {
     previewWrap: getEl('previewWrap'),
     previewImg: getEl('previewImg'),
     removeImgBtn: getEl('removeImgBtn'),
+    isPaidCheckbox: getEl('isPaidCheckbox'),
+    paymentSection: getEl('paymentSection'),
+    paymentAccount: getEl('paymentAccount'),
+    paymentContent: getEl('paymentContent'),
+    paymentAmountDisplay: getEl('paymentAmountDisplay'),
+    paymentDate: getEl('paymentDate'),
     submitBtn: getEl('submitBtn'),
     msgBox: getEl('msgBox')
   };
@@ -826,6 +871,35 @@ function initOrderPage() {
   function hideMsg() {
     el.msgBox.className = 'msg';
     el.msgBox.textContent = '';
+  }
+
+  function syncPaymentDefaults({ force = false } = {}) {
+    if (force || !paymentContentTouched) {
+      el.paymentContent.value = el.orderContent.value;
+    }
+    if (force || !paymentAmountTouched) {
+      const rawTotal = parseVND(el.totalAmountDisplay.value);
+      el.paymentAmountDisplay.value = rawTotal > 0 ? rawTotal.toLocaleString('vi-VN') : '';
+    }
+    if (force || !paymentDateTouched) {
+      el.paymentDate.value = el.orderDate.value;
+    }
+  }
+
+  function setPaymentRequired(isRequired) {
+    el.paymentAccount.required = isRequired;
+    el.paymentContent.required = isRequired;
+    el.paymentAmountDisplay.required = isRequired;
+    el.paymentDate.required = isRequired;
+  }
+
+  function togglePaymentSection() {
+    const checked = Boolean(el.isPaidCheckbox.checked);
+    el.paymentSection.classList.toggle('hidden', !checked);
+    setPaymentRequired(checked);
+    if (checked) {
+      syncPaymentDefaults();
+    }
   }
 
   function compressImageToBase64(file, maxWidth = 1280, quality = 0.8) {
@@ -858,16 +932,47 @@ function initOrderPage() {
 
   el.backBtn?.addEventListener('click', () => navigateBack('finance.html'));
   attachCurrencyInput(el.totalAmountDisplay);
+  attachCurrencyInput(el.paymentAmountDisplay);
+
+  el.orderContent.addEventListener('input', () => {
+    if (el.isPaidCheckbox.checked && !paymentContentTouched) {
+      el.paymentContent.value = el.orderContent.value;
+    }
+  });
+
+  el.totalAmountDisplay.addEventListener('input', () => {
+    if (el.isPaidCheckbox.checked && !paymentAmountTouched) {
+      const rawTotal = parseVND(el.totalAmountDisplay.value);
+      el.paymentAmountDisplay.value = rawTotal > 0 ? rawTotal.toLocaleString('vi-VN') : '';
+    }
+  });
 
   el.orderDate.addEventListener('change', () => {
     if (!deliveryTouched) {
       el.deliveryDate.value = el.orderDate.value;
+    }
+    if (el.isPaidCheckbox.checked && !paymentDateTouched) {
+      el.paymentDate.value = el.orderDate.value;
     }
   });
 
   el.deliveryDate.addEventListener('change', () => {
     deliveryTouched = true;
   });
+
+  el.paymentContent.addEventListener('input', () => {
+    paymentContentTouched = true;
+  });
+
+  el.paymentAmountDisplay.addEventListener('input', () => {
+    paymentAmountTouched = true;
+  });
+
+  el.paymentDate.addEventListener('change', () => {
+    paymentDateTouched = true;
+  });
+
+  el.isPaidCheckbox.addEventListener('change', togglePaymentSection);
 
   el.invoiceFile.addEventListener('change', async (e) => {
     const file = e.target.files[0];
@@ -898,6 +1003,7 @@ function initOrderPage() {
       const json = await fetchFinanceInitData();
       const projects = json.data?.projects || [];
       const categories = json.data?.order_categories || [];
+      const accounts = json.data?.accounts || [];
 
       populateSelect(el.projectName, projects, {
         placeholder: '-- Chọn công trình --',
@@ -910,9 +1016,16 @@ function initOrderPage() {
         getValue: (c) => (typeof c === 'string' ? c : c.category_name),
         getLabel: (c) => (typeof c === 'string' ? c : c.category_name)
       });
+
+      populateSelect(el.paymentAccount, accounts, {
+        placeholder: '-- Chọn tài khoản thanh toán --',
+        getValue: (a) => (typeof a === 'string' ? a : a.account_name),
+        getLabel: (a) => (typeof a === 'string' ? a : a.account_name)
+      });
     } catch {
       populateSelect(el.projectName, [], { placeholder: 'Lỗi tải dữ liệu' });
       populateSelect(el.category, [], { placeholder: 'Lỗi tải dữ liệu' });
+      populateSelect(el.paymentAccount, [], { placeholder: 'Lỗi tải tài khoản' });
     }
   }
 
@@ -924,6 +1037,36 @@ function initOrderPage() {
     if (totalAmount <= 0) {
       showMsg('Vui lòng nhập tổng giá trị lớn hơn 0.', 'error');
       return;
+    }
+
+    const isPaid = Boolean(el.isPaidCheckbox.checked);
+    let paymentData = null;
+
+    if (isPaid) {
+      const paymentAmount = parseVND(el.paymentAmountDisplay.value);
+      if (!el.paymentAccount.value) {
+        showMsg('Vui lòng chọn tài khoản thanh toán.', 'error');
+        return;
+      }
+      if (!el.paymentContent.value.trim()) {
+        showMsg('Vui lòng nhập nội dung thanh toán.', 'error');
+        return;
+      }
+      if (paymentAmount <= 0) {
+        showMsg('Vui lòng nhập giá trị thanh toán lớn hơn 0.', 'error');
+        return;
+      }
+      if (!el.paymentDate.value) {
+        showMsg('Vui lòng chọn ngày thanh toán.', 'error');
+        return;
+      }
+
+      paymentData = {
+        account_name: el.paymentAccount.value,
+        content: el.paymentContent.value.trim(),
+        amount: paymentAmount,
+        payment_date: el.paymentDate.value
+      };
     }
 
     el.submitBtn.disabled = true;
@@ -939,6 +1082,8 @@ function initOrderPage() {
       project_name: el.projectName.value,
       category: el.category.value,
       invoice_image: imagePayload,
+      is_paid: isPaid,
+      payment: paymentData,
       created_by: getCurrentUserName()
     };
 
@@ -951,9 +1096,14 @@ function initOrderPage() {
         el.previewWrap.style.display = 'none';
         el.previewImg.src = '';
         deliveryTouched = false;
+        paymentContentTouched = false;
+        paymentAmountTouched = false;
+        paymentDateTouched = false;
         const today = getTodayISO();
         el.orderDate.value = today;
         el.deliveryDate.value = today;
+        el.paymentDate.value = today;
+        togglePaymentSection();
       } else {
         showMsg(json.message || 'Không thể lưu đơn hàng.', 'error');
       }
@@ -968,6 +1118,8 @@ function initOrderPage() {
   const today = getTodayISO();
   el.orderDate.value = today;
   el.deliveryDate.value = today;
+  el.paymentDate.value = today;
+  togglePaymentSection();
   loadInitData();
 }
 

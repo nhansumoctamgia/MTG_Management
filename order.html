@@ -37,6 +37,24 @@
     textarea { resize: vertical; min-height: 76px; }
     input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); }
     .amount-input { font-weight: 700; color: var(--primary); text-align: right; }
+
+    .checkbox-card {
+      display: flex; align-items: center; gap: 10px;
+      padding: 12px; background: #f8fafc; border: 1px solid var(--border);
+      border-radius: 8px; cursor: pointer; margin-bottom: 12px;
+    }
+    .checkbox-card input[type="checkbox"] {
+      width: 18px; height: 18px; margin: 0; accent-color: var(--primary); cursor: pointer;
+    }
+    .checkbox-card span { font-size: 14px; font-weight: 700; color: var(--text); }
+
+    .payment-box {
+      padding: 14px; background: #f0f9ff; border: 1px solid #bae6fd;
+      border-radius: 10px; margin-bottom: 14px;
+    }
+    .payment-box.hidden { display: none; }
+    .payment-title { font-size: 13px; font-weight: 700; color: #0369a1; margin-bottom: 12px; }
+
     .upload-box {
       border: 1.5px dashed #9ca3af; border-radius: 8px; padding: 14px;
       text-align: center; background: #f9fafb; cursor: pointer;
@@ -117,6 +135,38 @@
           <img id="previewImg" alt="Xem trước hoá đơn" />
           <br />
           <button type="button" id="removeImgBtn" class="btn-remove-img">Xoá ảnh</button>
+        </div>
+      </div>
+
+      <label class="checkbox-card" for="isPaidCheckbox">
+        <input type="checkbox" id="isPaidCheckbox" />
+        <span>Đã thanh toán</span>
+      </label>
+
+      <div id="paymentSection" class="payment-box hidden">
+        <div class="payment-title">Thông tin thanh toán</div>
+
+        <div class="form-group">
+          <label for="paymentAccount">Tài khoản thanh toán <span class="req">*</span></label>
+          <select id="paymentAccount">
+            <option value="">Đang tải tài khoản...</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="paymentContent">Nội dung <span class="req">*</span></label>
+          <textarea id="paymentContent" placeholder="Nội dung thanh toán..."></textarea>
+        </div>
+
+        <div class="form-group row-2">
+          <div>
+            <label for="paymentAmountDisplay">Giá trị thanh toán (VNĐ) <span class="req">*</span></label>
+            <input type="text" id="paymentAmountDisplay" class="amount-input" inputmode="numeric" placeholder="0" />
+          </div>
+          <div>
+            <label for="paymentDate">Ngày thanh toán <span class="req">*</span></label>
+            <input type="date" id="paymentDate" />
+          </div>
         </div>
       </div>
 
