@@ -10,6 +10,9 @@
       --card: #ffffff;
       --primary: #1a73e8;
       --danger: #dc2626;
+      --warning-bg: #fffbeb;
+      --warning-border: #fcd34d;
+      --warning-text: #92400e;
       --text: #1f2937;
       --border: #d1d5db;
     }
@@ -35,6 +38,31 @@
     textarea { resize: vertical; min-height: 68px; }
     input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); }
     .amount-input { font-weight: 700; color: var(--primary); text-align: right; }
+    .balance-hint {
+      margin-top: 6px;
+      font-size: 13px;
+      color: #4b5563;
+    }
+    .balance-hint strong {
+      color: var(--primary);
+    }
+    .balance-hint strong.neg {
+      color: var(--danger);
+    }
+    .warning-box {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      background: var(--warning-bg);
+      color: var(--warning-text);
+      border: 1px solid var(--warning-border);
+      display: none;
+    }
+    .warning-box.show {
+      display: block;
+    }
     .btn-submit {
       width: 100%; padding: 12px; background: var(--primary); color: #fff;
       border: none; border-radius: 8px; font-size: 15px; font-weight: 700; cursor: pointer; margin-top: 6px;
@@ -58,6 +86,7 @@
         <select id="fromAccount" required>
           <option value="">Đang tải danh sách tài khoản...</option>
         </select>
+        <div id="fromBalanceText" class="balance-hint">Số tiền còn lại: <strong>--</strong></div>
       </div>
 
       <div class="form-group">
@@ -65,11 +94,13 @@
         <select id="toAccount" required>
           <option value="">Đang tải danh sách tài khoản...</option>
         </select>
+        <div id="toBalanceText" class="balance-hint">Số tiền còn lại: <strong>--</strong></div>
       </div>
 
       <div class="form-group">
         <label for="amountDisplay">Số tiền chuyển (VNĐ) <span class="req">*</span></label>
         <input type="text" id="amountDisplay" class="amount-input" inputmode="numeric" placeholder="0" required />
+        <div id="warningBox" class="warning-box"></div>
       </div>
 
       <div class="form-group">
