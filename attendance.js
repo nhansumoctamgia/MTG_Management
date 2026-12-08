@@ -3,6 +3,7 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycby30C_4X1DFeHjMzAeZcidqOBoHCScbZwxSOM707PE8JRl6r_deVv2ZweTbyK7Nzsn4/exec';
 const FINANCE_INIT_CACHE_KEY = 'mtg_finance_init_cache_v1';
 const FINANCE_INIT_TTL_MS = 5 * 60 * 1000; // 5 phút
+const CHIEN_ACCOUNT_NAME = 'Quốc Chiến';
 
 // ─── Utility ─────────────────────────────────────────────────────────────────
 
@@ -617,6 +618,7 @@ function initDetailPage() {
 // ─── 1. Trang Insert khoản chi (expense.html) ────────────────────────────────
 
 function initExpensePage() {
+  const isChienGroup = new URLSearchParams(window.location.search).get('group') === 'chien';
   const el = {
     backBtn: getEl('backBtn'),
     form: getEl('expenseForm'),
@@ -625,9 +627,15 @@ function initExpensePage() {
     recipient: getEl('recipient'),
     recipientList: getEl('recipientList'),
     accountName: getEl('accountName'),
+    expenseDate: getEl('expenseDate'),
     submitBtn: getEl('submitBtn'),
     msgBox: getEl('msgBox')
   };
+
+  if (isChienGroup) {
+    el.recipient.required = false;
+    el.recipient.closest('.form-group')?.querySelector('.req')?.classList.add('hidden');
+  }
 
   let knownRecipients = [];
 
@@ -663,16 +671,28 @@ function initExpensePage() {
       const json = await fetchFinanceInitData({ forceRefresh });
       const accounts = json.data?.accounts || [];
       knownRecipients = json.data?.recipients || [];
+      const availableAccounts = isChienGroup && !accounts.some(
+        (account) => account.account_name === CHIEN_ACCOUNT_NAME
+      )
+        ? [{ account_name: CHIEN_ACCOUNT_NAME }, ...accounts]
+        : accounts;
 
-      populateSelect(el.accountName, accounts, {
+      populateSelect(el.accountName, availableAccounts, {
         placeholder: '-- Chọn tài khoản chi --',
         getValue: (a) => a.account_name,
-        getLabel: (a) => a.account_name
+        getLabel: (a) => a.account_name,
+        selectedValue: isChienGroup ? CHIEN_ACCOUNT_NAME : ''
       });
 
       renderRecipientDatalist(knownRecipients);
     } catch {
-      populateSelect(el.accountName, [], { placeholder: 'Lỗi tải tài khoản' });
+      const fallbackAccounts = isChienGroup ? [{ account_name: CHIEN_ACCOUNT_NAME }] : [];
+      populateSelect(el.accountName, fallbackAccounts, {
+        placeholder: 'Lỗi tải tài khoản',
+        getValue: (a) => a.account_name,
+        getLabel: (a) => a.account_name,
+        selectedValue: isChienGroup ? CHIEN_ACCOUNT_NAME : ''
+      });
     }
   }
 
@@ -682,17 +702,22 @@ function initExpensePage() {
 
     const amount = parseVND(el.amountDisplay.value);
     const recipientName = el.recipient.value.trim();
+    const selectedDate = el.expenseDate?.value || getTodayISO();
 
     if (amount <= 0) {
       showMsg('Vui lòng nhập mức chi lớn hơn 0.', 'error');
       return;
     }
-    if (!recipientName) {
+    if (!recipientName && !isChienGroup) {
       showMsg('Vui lòng nhập hoặc chọn người nhận.', 'error');
       return;
     }
     if (!el.accountName.value) {
       showMsg('Vui lòng chọn tài khoản chi.', 'error');
+      return;
+    }
+    if (!selectedDate) {
+      showMsg('Vui lòng chọn ngày chi.', 'error');
       return;
     }
 
@@ -701,7 +726,7 @@ function initExpensePage() {
 
     const payload = {
       action: 'insertExpense',
-      expense_date: getTodayISO(),
+      expense_date: selectedDate,
       description: el.description.value.trim(),
       amount,
       recipient: recipientName,
@@ -721,6 +746,8 @@ function initExpensePage() {
         }
 
         el.form.reset();
+        if (el.expenseDate) el.expenseDate.value = getTodayISO();
+        if (isChienGroup) el.accountName.value = CHIEN_ACCOUNT_NAME;
       } else {
         showMsg(json.message || 'Không thể lưu khoản chi.', 'error');
       }
@@ -732,6 +759,9 @@ function initExpensePage() {
     }
   });
 
+  if (el.expenseDate) {
+    el.expenseDate.value = getTodayISO();
+  }
   loadInitData();
 }
 
@@ -1226,13 +1256,16 @@ function initOrderPage() {
 function initFinancePage() {
   const el = {
     yearSelect: getEl('yearSelect'),
-    totalBalanceText: getEl('totalBalanceText'),
+    totalCashFlowText: getEl('totalCashFlowText'),
+    totalIncomeText: getEl('totalIncomeText'),
+    totalExpenseText: getEl('totalExpenseText'),
     loadingBox: getEl('loadingBox'),
     errorBox: getEl('errorBox'),
     emptyBox: getEl('emptyBox'),
     accountTable: getEl('accountTable'),
     accountBody: getEl('accountBody')
   };
+  let loadRequestId = 0;
 
   function initYearOptions() {
     const currentYear = new Date().getFullYear();
@@ -1245,26 +1278,44 @@ function initFinancePage() {
     });
   }
 
-  function showError(msg) {
+  function showError(msg, preserveAccountTable = false) {
     el.loadingBox.classList.add('hidden');
-    el.accountTable.classList.add('hidden');
+    if (!preserveAccountTable) el.accountTable.classList.add('hidden');
     el.emptyBox.classList.add('hidden');
+    el.totalCashFlowText.textContent = '--';
+    el.totalIncomeText.textContent = '--';
+    el.totalExpenseText.textContent = '--';
     el.errorBox.textContent = msg;
     el.errorBox.classList.remove('hidden');
   }
 
+  async function fetchAccountTransactions(accountName, type, year) {
+    const url = `${API_URL}?action=getAccountTransactions&account_name=${encodeURIComponent(accountName)}&type=${encodeURIComponent(type)}&year=${encodeURIComponent(year)}&_ts=${Date.now()}`;
+    const res = await fetch(url);
+    const json = await res.json();
+    if (json.status !== 'success') {
+      throw new Error(json.message || `Lỗi tải dữ liệu ${type === 'income' ? 'thu' : 'chi'} của tài khoản "${accountName}".`);
+    }
+    return Array.isArray(json.data) ? json.data : [];
+  }
+
   async function loadAccountBalances() {
+    const requestId = ++loadRequestId;
     const year = el.yearSelect.value;
+    let hasAccountBalances = false;
     el.loadingBox.classList.remove('hidden');
     el.errorBox.classList.add('hidden');
     el.emptyBox.classList.add('hidden');
     el.accountTable.classList.add('hidden');
     el.accountBody.innerHTML = '';
+    el.totalCashFlowText.textContent = '--';
+    el.totalIncomeText.textContent = '--';
+    el.totalExpenseText.textContent = '--';
 
     try {
-      const res = await fetch(`${API_URL}?action=getAccountSummary&year=${encodeURIComponent(year)}`);
+      const res = await fetch(`${API_URL}?action=getAccountSummary&year=${encodeURIComponent(year)}&_ts=${Date.now()}`);
       const json = await res.json();
-      el.loadingBox.classList.add('hidden');
+      if (requestId !== loadRequestId) return;
 
       if (json.status !== 'success') {
         showError(json.message || 'Lỗi tải thống kê tài chính.');
@@ -1273,16 +1324,16 @@ function initFinancePage() {
 
       const list = Array.isArray(json.data) ? json.data : [];
       if (list.length === 0) {
-        el.totalBalanceText.textContent = formatVND(0);
+        el.totalCashFlowText.textContent = formatVND(0);
+        el.totalIncomeText.textContent = formatVND(0);
+        el.totalExpenseText.textContent = formatVND(0);
+        el.loadingBox.classList.add('hidden');
         el.emptyBox.classList.remove('hidden');
         return;
       }
 
-      let totalAll = 0;
       list.forEach((item) => {
         const bal = Number(item.balance) || 0;
-        totalAll += bal;
-
         const tr = document.createElement('tr');
         tr.innerHTML = `
           <td class="acc-name">${escapeHtml(item.account_name)}</td>
@@ -1293,11 +1344,34 @@ function initFinancePage() {
         });
         el.accountBody.appendChild(tr);
       });
-
-      el.totalBalanceText.textContent = formatVND(totalAll);
+      hasAccountBalances = true;
       el.accountTable.classList.remove('hidden');
-    } catch {
-      showError('Không kết nối được tới API.');
+
+      const transactionsByAccount = await Promise.all(list.map(async (item) => {
+        const [incomeRows, expenseRows] = await Promise.all([
+          fetchAccountTransactions(item.account_name, 'income', year),
+          fetchAccountTransactions(item.account_name, 'expense', year)
+        ]);
+        return { incomeRows, expenseRows };
+      }));
+      if (requestId !== loadRequestId) return;
+
+      let totalIncome = 0;
+      let totalExpense = 0;
+      transactionsByAccount.forEach(({ incomeRows, expenseRows }) => {
+        totalIncome += incomeRows.reduce((total, row) => total + (Number(row.amount) || 0), 0);
+        totalExpense += expenseRows.reduce((total, row) => total + (Number(row.amount) || 0), 0);
+      });
+
+      el.totalCashFlowText.textContent = formatVND(totalIncome - totalExpense);
+      el.totalIncomeText.textContent = formatVND(totalIncome);
+      el.totalExpenseText.textContent = formatVND(totalExpense);
+      el.loadingBox.classList.add('hidden');
+      el.accountTable.classList.remove('hidden');
+    } catch (err) {
+      if (requestId === loadRequestId) {
+        showError(err.message || 'Không kết nối được tới API.', hasAccountBalances);
+      }
     }
   }
 
@@ -1310,9 +1384,11 @@ function initFinancePage() {
 
 function initAccountDetailPage() {
   const params = new URLSearchParams(window.location.search);
-  const initialAccount = (params.get('account_name') || '').trim();
+  const isChienGroup = params.get('group') === 'chien';
+  const initialAccount = isChienGroup
+    ? CHIEN_ACCOUNT_NAME
+    : (params.get('account_name') || '').trim();
   const initialType = params.get('type') === 'income' ? 'income' : 'expense';
-  const DETAIL_CACHE_TTL_MS = 5 * 60 * 1000; // 5 phút
 
   const el = {
     backBtn: getEl('backBtn'),
@@ -1337,8 +1413,9 @@ function initAccountDetailPage() {
 
   let activeTxType = initialType; // 'expense' | 'income'
   let balanceByAccount = {};
-  const memoryCache = {};
+  const memoryCache = {}; // { [accountName]: { [filterKey]: { expense: [...], income: [...] } } }
 
+  el.accountSelect.disabled = isChienGroup;
   el.backBtn?.addEventListener('click', () => navigateBack('finance.html'));
 
   function getRecentMonths(count = 6) {
@@ -1357,8 +1434,14 @@ function initAccountDetailPage() {
     if (!el.monthFilterSelect) return;
     const prevVal = el.monthFilterSelect.value || 'all';
     const recentMonths = getRecentMonths(6);
+    const presetValues = ['all', '7d', '30d', ...recentMonths];
 
-    el.monthFilterSelect.innerHTML = '<option value="all">Toàn bộ</option>';
+    el.monthFilterSelect.innerHTML = `
+      <option value="all">Toàn bộ</option>
+      <option value="7d">7 ngày</option>
+      <option value="30d">30 ngày</option>
+    `;
+
     recentMonths.forEach((m) => {
       const opt = document.createElement('option');
       opt.value = m;
@@ -1366,57 +1449,22 @@ function initAccountDetailPage() {
       el.monthFilterSelect.appendChild(opt);
     });
 
-    if (prevVal === 'all' || recentMonths.includes(prevVal)) {
-      el.monthFilterSelect.value = prevVal;
-    } else {
-      el.monthFilterSelect.value = 'all';
-    }
+    el.monthFilterSelect.value = presetValues.includes(prevVal) ? prevVal : 'all';
   }
 
-  function getStorageCacheKey(accountName, year) {
-    return `mtg_account_detail_v2_${encodeURIComponent(accountName)}_${encodeURIComponent(year)}`;
+  function getFilterLabel(filterVal) {
+    if (filterVal === '7d') return '7 ngày gần nhất';
+    if (filterVal === '30d') return '30 ngày gần nhất';
+    if (!filterVal || filterVal === 'all') return 'Toàn bộ';
+    return filterVal;
   }
 
-  function readStorageCache(accountName, year) {
-    try {
-      const raw = sessionStorage.getItem(getStorageCacheKey(accountName, year));
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.expiresAt > Date.now() && parsed.data) {
-        return parsed.data;
-      }
-    } catch {
-      // Bỏ qua nếu sessionStorage bị chặn
-    }
-    return null;
-  }
-
-  function writeStorageCache(accountName, year, dataObj) {
-    try {
-      sessionStorage.setItem(
-        getStorageCacheKey(accountName, year),
-        JSON.stringify({
-          expiresAt: Date.now() + DETAIL_CACHE_TTL_MS,
-          data: dataObj
-        })
-      );
-    } catch {
-      // Bỏ qua nếu đầy bộ nhớ
-    }
-  }
-
-  function getCachedBucket(accountName, year) {
+  function getCachedBucket(accountName, filterKey) {
     if (!memoryCache[accountName]) memoryCache[accountName] = {};
-    if (!memoryCache[accountName][year]) {
-      const fromStorage = readStorageCache(accountName, year);
-      memoryCache[accountName][year] = fromStorage
-        ? {
-            expense: Array.isArray(fromStorage.expense) ? fromStorage.expense : null,
-            income: Array.isArray(fromStorage.income) ? fromStorage.income : null
-          }
-        : { expense: null, income: null };
+    if (!memoryCache[accountName][filterKey]) {
+      memoryCache[accountName][filterKey] = { expense: null, income: null };
     }
-    return memoryCache[accountName][year];
+    return memoryCache[accountName][filterKey];
   }
 
   function renderCurrentBalance(accountName) {
@@ -1436,8 +1484,8 @@ function initAccountDetailPage() {
     el.tabExpense?.classList.toggle('active', activeTxType === 'expense');
     el.tabIncome?.classList.toggle('active', activeTxType === 'income');
 
-    const monthVal = el.monthFilterSelect?.value || 'all';
-    const suffix = monthVal === 'all' ? 'Toàn bộ' : monthVal;
+    const filterVal = el.monthFilterSelect?.value || 'all';
+    const suffix = getFilterLabel(filterVal);
     const baseLabel = activeTxType === 'income' ? 'Tổng khoản thu' : 'Tổng khoản chi';
     el.summaryLabel.textContent = `${baseLabel} (${suffix}):`;
     if (el.totalIncomeLabel) el.totalIncomeLabel.textContent = `Tổng thu (${suffix}):`;
@@ -1459,36 +1507,41 @@ function initAccountDetailPage() {
     return '';
   }
 
-  function sumRowsByMonth(rows, selectedMonth) {
-    if (!Array.isArray(rows)) return 0;
-    return rows.reduce((acc, row) => {
-      if (selectedMonth !== 'all' && extractRowMonthYear(row) !== selectedMonth) {
-        return acc;
-      }
-      return acc + (Number(row.amount) || 0);
-    }, 0);
+  function filterRowsBySelection(rows, selectedFilter) {
+    if (!Array.isArray(rows)) return [];
+    if (!selectedFilter || selectedFilter === 'all' || selectedFilter === '7d' || selectedFilter === '30d') {
+      return rows;
+    }
+    return rows.filter((row) => extractRowMonthYear(row) === selectedFilter);
   }
 
-  function updateGlobalIncomeExpenseSummary(bucket, selectedMonth) {
+  function sumRowsBySelection(rows, selectedFilter) {
+    return filterRowsBySelection(rows, selectedFilter).reduce(
+      (acc, row) => acc + (Number(row.amount) || 0),
+      0
+    );
+  }
+
+  function updateGlobalIncomeExpenseSummary(bucket, selectedFilter) {
     const hasIncome = Array.isArray(bucket?.income);
     const hasExpense = Array.isArray(bucket?.expense);
 
     if (el.totalIncomeVal) {
       el.totalIncomeVal.textContent = hasIncome
-        ? formatVND(sumRowsByMonth(bucket.income, selectedMonth))
+        ? formatVND(sumRowsBySelection(bucket.income, selectedFilter))
         : '--';
     }
     if (el.totalExpenseVal) {
       el.totalExpenseVal.textContent = hasExpense
-        ? formatVND(sumRowsByMonth(bucket.expense, selectedMonth))
+        ? formatVND(sumRowsBySelection(bucket.expense, selectedFilter))
         : '--';
     }
   }
 
   function renderActiveTabView(bucket) {
-    const selectedMonth = el.monthFilterSelect?.value || 'all';
+    const selectedFilter = el.monthFilterSelect?.value || 'all';
     setActiveTab(activeTxType);
-    updateGlobalIncomeExpenseSummary(bucket, selectedMonth);
+    updateGlobalIncomeExpenseSummary(bucket, selectedFilter);
 
     el.loadingBox.classList.add('hidden');
     el.errorBox.classList.add('hidden');
@@ -1497,10 +1550,7 @@ function initAccountDetailPage() {
     el.detailBody.innerHTML = '';
 
     const sourceRows = Array.isArray(bucket?.[activeTxType]) ? bucket[activeTxType] : [];
-    const filtered = sourceRows.filter((row) => {
-      if (selectedMonth === 'all') return true;
-      return extractRowMonthYear(row) === selectedMonth;
-    });
+    const filtered = filterRowsBySelection(sourceRows, selectedFilter);
 
     if (filtered.length === 0) {
       el.summaryTotal.textContent = formatVND(0);
@@ -1527,9 +1577,23 @@ function initAccountDetailPage() {
     el.detailTable.classList.remove('hidden');
   }
 
-  async function fetchSingleTypeTransactions(accountName, txType, year) {
-    const url = `${API_URL}?action=getAccountTransactions&account_name=${encodeURIComponent(accountName)}&type=${encodeURIComponent(txType)}&year=${encodeURIComponent(year)}&_ts=${Date.now()}`;
-    const res = await fetch(url);
+  async function fetchSingleTypeTransactions(accountName, txType, selectedFilter) {
+    const query = new URLSearchParams({
+      action: 'getAccountTransactions',
+      account_name: accountName,
+      type: txType,
+      _ts: String(Date.now())
+    });
+
+    if (selectedFilter === '7d' || selectedFilter === '30d') {
+      query.set('range', selectedFilter);
+    } else if (selectedFilter && selectedFilter !== 'all' && selectedFilter.includes('/')) {
+      query.set('year', selectedFilter.split('/')[1]);
+    } else {
+      query.set('year', String(new Date().getFullYear()));
+    }
+
+    const res = await fetch(`${API_URL}?${query.toString()}`);
     const json = await res.json();
     if (json.status !== 'success') {
       throw new Error(json.message || 'Lỗi tải chi tiết tài khoản.');
@@ -1560,8 +1624,11 @@ function initAccountDetailPage() {
           }
         });
 
-        const currentVal = el.accountSelect.value || initialAccount || accounts[0].account_name;
-        populateSelect(el.accountSelect, accounts, {
+        const accountOptions = isChienGroup ? [{ account_name: CHIEN_ACCOUNT_NAME }] : accounts;
+        const currentVal = isChienGroup
+          ? CHIEN_ACCOUNT_NAME
+          : el.accountSelect.value || initialAccount || accounts[0].account_name;
+        populateSelect(el.accountSelect, accountOptions, {
           placeholder: '-- Chọn tài khoản --',
           getValue: (a) => a.account_name,
           getLabel: (a) => a.account_name,
@@ -1569,11 +1636,14 @@ function initAccountDetailPage() {
         });
       }
     } catch {
-      const fallbackJson = await fetchFinanceInitData();
+      const fallbackJson = await fetchFinanceInitData({ forceRefresh: true });
       const accounts = fallbackJson.data?.accounts || [];
       if (accounts.length > 0) {
-        const currentVal = el.accountSelect.value || initialAccount || accounts[0].account_name;
-        populateSelect(el.accountSelect, accounts, {
+        const accountOptions = isChienGroup ? [{ account_name: CHIEN_ACCOUNT_NAME }] : accounts;
+        const currentVal = isChienGroup
+          ? CHIEN_ACCOUNT_NAME
+          : el.accountSelect.value || initialAccount || accounts[0].account_name;
+        populateSelect(el.accountSelect, accountOptions, {
           placeholder: '-- Chọn tài khoản --',
           getValue: (a) => a.account_name,
           getLabel: (a) => a.account_name,
@@ -1592,28 +1662,19 @@ function initAccountDetailPage() {
     el.pageTitle.textContent = accountName;
     renderCurrentBalance(accountName);
 
-    const selectedMonth = el.monthFilterSelect?.value || 'all';
-    const yearToFetch =
-      selectedMonth !== 'all' && selectedMonth.includes('/')
-        ? selectedMonth.split('/')[1]
-        : String(new Date().getFullYear());
+    const selectedFilter = el.monthFilterSelect?.value || 'all';
+    const bucket = getCachedBucket(accountName, selectedFilter);
 
-    const bucket = getCachedBucket(accountName, yearToFetch);
-
-    // Nếu đã có cache cho tab hiện tại -> hiển thị ngay lập tức
+    // Đã có cache trong phiên hiện tại -> hiển thị ngay lập tức
     if (Array.isArray(bucket[activeTxType])) {
       renderActiveTabView(bucket);
 
-      // Nếu tab kia chưa có cache (ví dụ để tính tổng thu / tổng chi chính xác và chuyển tab tức thì) -> tải ngầm
       const otherType = activeTxType === 'expense' ? 'income' : 'expense';
       if (!Array.isArray(bucket[otherType])) {
-        fetchSingleTypeTransactions(accountName, otherType, yearToFetch)
+        fetchSingleTypeTransactions(accountName, otherType, selectedFilter)
           .then((otherRows) => {
             bucket[otherType] = otherRows;
             updateGlobalIncomeExpenseSummary(bucket, el.monthFilterSelect?.value || 'all');
-            if (Array.isArray(bucket.expense) && Array.isArray(bucket.income)) {
-              writeStorageCache(accountName, yearToFetch, bucket);
-            }
           })
           .catch(() => {});
       }
@@ -1621,7 +1682,7 @@ function initAccountDetailPage() {
     }
 
     setActiveTab(activeTxType);
-    updateGlobalIncomeExpenseSummary(bucket, selectedMonth);
+    updateGlobalIncomeExpenseSummary(bucket, selectedFilter);
     el.loadingBox.classList.remove('hidden');
     el.errorBox.classList.add('hidden');
     el.emptyBox.classList.add('hidden');
@@ -1629,23 +1690,18 @@ function initAccountDetailPage() {
     el.detailBody.innerHTML = '';
 
     try {
-      const primaryRows = await fetchSingleTypeTransactions(accountName, activeTxType, yearToFetch);
+      const primaryRows = await fetchSingleTypeTransactions(accountName, activeTxType, selectedFilter);
       bucket[activeTxType] = primaryRows;
       renderActiveTabView(bucket);
 
       const otherType = activeTxType === 'expense' ? 'income' : 'expense';
       if (!Array.isArray(bucket[otherType])) {
-        fetchSingleTypeTransactions(accountName, otherType, yearToFetch)
+        fetchSingleTypeTransactions(accountName, otherType, selectedFilter)
           .then((otherRows) => {
             bucket[otherType] = otherRows;
             updateGlobalIncomeExpenseSummary(bucket, el.monthFilterSelect?.value || 'all');
-            if (Array.isArray(bucket.expense) && Array.isArray(bucket.income)) {
-              writeStorageCache(accountName, yearToFetch, bucket);
-            }
           })
           .catch(() => {});
-      } else {
-        writeStorageCache(accountName, yearToFetch, bucket);
       }
     } catch (err) {
       showError(err.message || 'Không kết nối được tới API.');
@@ -1669,6 +1725,18 @@ function initAccountDetailPage() {
   });
 
   el.monthFilterSelect?.addEventListener('change', loadDetails);
+
+  window.addEventListener('pageshow', async (event) => {
+    if (!event.persisted) return;
+
+    try {
+      Object.keys(memoryCache).forEach((accountName) => delete memoryCache[accountName]);
+      await loadAccountsAndBalances();
+      await loadDetails();
+    } catch {
+      showError('Lỗi tải lại dữ liệu chi tiết tài khoản.');
+    }
+  });
 
   (async function init() {
     try {
@@ -1861,7 +1929,7 @@ function initTransferPage() {
   loadAccountsFresh();
 }
 
-// ─── Trang Quản lý (management.html) ─────────────────────────────────────────
+// ─── Trang Quản lý (index.html / management.html) ────────────────────────────
 
 function initManagementPage() {
   const menu = getEl('managementMenu');
@@ -1875,6 +1943,84 @@ function initManagementPage() {
       }
     });
   });
+
+  const el = {
+    loading: getEl('accountsLoading'),
+    error: getEl('accountsError'),
+    empty: getEl('accountsEmpty'),
+    list: getEl('accountsList'),
+    totalRow: getEl('accountsTotalRow'),
+    grandTotal: getEl('accountsGrandTotal')
+  };
+
+  if (!el.list) return;
+
+  function showAccountError(msg) {
+    el.loading?.classList.add('hidden');
+    el.empty?.classList.add('hidden');
+    el.list.classList.add('hidden');
+    el.totalRow?.classList.add('hidden');
+    if (el.error) {
+      el.error.textContent = msg;
+      el.error.classList.remove('hidden');
+    }
+  }
+
+  async function loadTotalAccounts() {
+    el.loading?.classList.remove('hidden');
+    el.error?.classList.add('hidden');
+    el.empty?.classList.add('hidden');
+    el.list.classList.add('hidden');
+    el.totalRow?.classList.add('hidden');
+    el.list.innerHTML = '';
+
+    try {
+      const res = await fetch(`${API_URL}?action=getAccountBalances&_ts=${Date.now()}`);
+      const json = await res.json();
+      el.loading?.classList.add('hidden');
+
+      if (json.status !== 'success') {
+        showAccountError(json.message || 'Không tải được danh sách tài khoản.');
+        return;
+      }
+
+      const accounts = Array.isArray(json.data) ? json.data : [];
+      if (accounts.length === 0) {
+        el.empty?.classList.remove('hidden');
+        return;
+      }
+
+      let grandTotal = 0;
+      accounts.forEach((acc) => {
+        const name = String(acc.account_name || '').trim();
+        if (!name) return;
+        const bal = Number(acc.balance) || 0;
+        grandTotal += bal;
+
+        const li = document.createElement('li');
+        li.className = 'account-summary-item';
+        li.innerHTML = `
+          <span class="account-summary-name">${escapeHtml(name)}</span>
+          <span class="account-summary-bal ${bal < 0 ? 'neg' : 'pos'}">${formatVND(bal)}</span>
+        `;
+        li.addEventListener('click', () => {
+          window.location.href = `account-detail.html?account_name=${encodeURIComponent(name)}`;
+        });
+        el.list.appendChild(li);
+      });
+
+      if (el.grandTotal) {
+        el.grandTotal.textContent = formatVND(grandTotal);
+      }
+
+      el.list.classList.remove('hidden');
+      el.totalRow?.classList.remove('hidden');
+    } catch {
+      showAccountError('Không kết nối được tới máy chủ.');
+    }
+  }
+
+  loadTotalAccounts();
 }
 
 // ─── Router: tự nhận biết đang ở trang nào và khởi tạo đúng ─────────────────

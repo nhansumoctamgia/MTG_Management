@@ -11,7 +11,6 @@
       --primary: #1a73e8;
       --success: #059669;
       --danger: #dc2626;
-      --warning: #d97706;
       --text: #1f2937;
       --muted: #6b7280;
       --border: #e5e7eb;
@@ -29,9 +28,9 @@
     h1 { margin: 0; font-size: 20px; }
     .sub-text { margin: 0 0 18px; font-size: 13px; color: var(--muted); }
 
-    .menu-grid {
-      display: grid; grid-template-columns: 1fr; gap: 10px;
-    }
+    .menu-section { margin-top: 20px; }
+    .menu-section h2 { margin: 0 0 10px; font-size: 16px; }
+    .menu-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
     .menu-btn {
       display: flex; align-items: center; justify-content: space-between;
       width: 100%; padding: 14px 16px; background: #f8fafc;
@@ -51,11 +50,35 @@
     }
     .badge-expense { background: #fef2f2; color: var(--danger); }
     .badge-income { background: #ecfdf5; color: var(--success); }
-    .badge-order { background: #eff6ff; color: var(--primary); }
-    .badge-finance { background: #fffbeb; color: var(--warning); }
     .badge-detail { background: #f3f4f6; color: #374151; }
     .badge-transfer { background: #eef2ff; color: #4f46e5; }
     .arrow { color: var(--muted); font-size: 16px; }
+
+    /* Tổng tài khoản */
+    .account-summary-card {
+      border: 1px solid var(--border); border-radius: 10px;
+      background: #f8fafc; overflow: hidden;
+    }
+    .account-summary-list { list-style: none; margin: 0; padding: 0; }
+    .account-summary-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 14px; border-bottom: 1px solid var(--border);
+      background: #fff; font-size: 14px; cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .account-summary-item:hover { background: #eff6ff; }
+    .account-summary-name { font-weight: 600; color: var(--text); }
+    .account-summary-bal { font-weight: 700; white-space: nowrap; }
+    .account-summary-bal.pos { color: var(--success); }
+    .account-summary-bal.neg { color: var(--danger); }
+    .account-summary-total {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 11px 14px; background: #eff6ff; font-size: 14px; font-weight: 700;
+      color: var(--primary);
+    }
+    .state-note { padding: 14px; font-size: 13.5px; color: var(--muted); text-align: center; }
+    .state-error { padding: 12px 14px; font-size: 13.5px; color: #991b1b; background: #fef2f2; }
+    .hidden { display: none; }
   </style>
 </head>
 <body>
@@ -65,54 +88,74 @@
     </div>
     <p class="sub-text">Chọn chức năng để chuyển sang màn hình tương ứng</p>
 
-    <div id="managementMenu" class="menu-grid">
-      <button type="button" class="menu-btn" data-target="expense.html">
-        <span class="menu-left">
-          <span class="badge badge-expense">-</span>
-          <span>Thêm khoản chi</span>
-        </span>
-        <span class="arrow">→</span>
-      </button>
+    <div id="managementMenu">
+      <section class="menu-section" aria-labelledby="chienGroupTitle">
+        <h2 id="chienGroupTitle">Nhóm anh Chiến</h2>
+        <div class="menu-grid">
+          <button type="button" class="menu-btn" data-target="expense.html?group=chien">
+            <span class="menu-left">
+              <span class="badge badge-expense">-</span>
+              <span>Thêm khoản chi</span>
+            </span>
+            <span class="arrow">→</span>
+          </button>
+          <button type="button" class="menu-btn" data-target="account-detail.html?group=chien">
+            <span class="menu-left">
+              <span class="badge badge-detail">≡</span>
+              <span>Chi tiết tài khoản</span>
+            </span>
+            <span class="arrow">→</span>
+          </button>
+        </div>
+      </section>
 
-      <button type="button" class="menu-btn" data-target="income.html">
-        <span class="menu-left">
-          <span class="badge badge-income">+</span>
-          <span>Thêm khoản thu</span>
-        </span>
-        <span class="arrow">→</span>
-      </button>
+      <section class="menu-section" aria-labelledby="accountingGroupTitle">
+        <h2 id="accountingGroupTitle">Nhóm kế toán</h2>
+        <div class="menu-grid">
+          <button type="button" class="menu-btn" data-target="expense.html">
+            <span class="menu-left">
+              <span class="badge badge-expense">-</span>
+              <span>Thêm khoản chi</span>
+            </span>
+            <span class="arrow">→</span>
+          </button>
+          <button type="button" class="menu-btn" data-target="income.html">
+            <span class="menu-left">
+              <span class="badge badge-income">+</span>
+              <span>Thêm khoản thu</span>
+            </span>
+            <span class="arrow">→</span>
+          </button>
+          <button type="button" class="menu-btn" data-target="transfer.html">
+            <span class="menu-left">
+              <span class="badge badge-transfer">⇄</span>
+              <span>Lưu chuyển tiền</span>
+            </span>
+            <span class="arrow">→</span>
+          </button>
+          <button type="button" class="menu-btn" data-target="account-detail.html">
+            <span class="menu-left">
+              <span class="badge badge-detail">≡</span>
+              <span>Chi tiết tài khoản</span>
+            </span>
+            <span class="arrow">→</span>
+          </button>
+        </div>
+      </section>
 
-      <button type="button" class="menu-btn" data-target="order.html">
-        <span class="menu-left">
-          <span class="badge badge-order">📦</span>
-          <span>Thêm đơn hàng</span>
-        </span>
-        <span class="arrow">→</span>
-      </button>
-
-      <button type="button" class="menu-btn" data-target="finance.html">
-        <span class="menu-left">
-          <span class="badge badge-finance">₫</span>
-          <span>Thống kê tài chính</span>
-        </span>
-        <span class="arrow">→</span>
-      </button>
-
-      <button type="button" class="menu-btn" data-target="account-detail.html">
-        <span class="menu-left">
-          <span class="badge badge-detail">≡</span>
-          <span>Chi tiết tài khoản</span>
-        </span>
-        <span class="arrow">→</span>
-      </button>
-
-      <button type="button" class="menu-btn" data-target="transfer.html">
-        <span class="menu-left">
-          <span class="badge badge-transfer">⇄</span>
-          <span>Lưu chuyển tiền</span>
-        </span>
-        <span class="arrow">→</span>
-      </button>
+      <section class="menu-section" aria-labelledby="totalAccountsTitle">
+        <h2 id="totalAccountsTitle">Tổng tài khoản</h2>
+        <div id="totalAccountsBox" class="account-summary-card">
+          <div id="accountsLoading" class="state-note">Đang tải danh sách tài khoản...</div>
+          <div id="accountsError" class="state-error hidden"></div>
+          <div id="accountsEmpty" class="state-note hidden">Chưa có tài khoản hoạt động.</div>
+          <ul id="accountsList" class="account-summary-list hidden"></ul>
+          <div id="accountsTotalRow" class="account-summary-total hidden">
+            <span>Tổng cộng</span>
+            <strong id="accountsGrandTotal">0 ₫</strong>
+          </div>
+        </div>
+      </section>
     </div>
   </div>
 
