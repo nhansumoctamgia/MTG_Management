@@ -100,12 +100,59 @@
       text-align: left; padding: 9px 7px; border-bottom: 2px solid var(--border); white-space: nowrap;
     }
     thead th.num, tbody td.num { text-align: right; white-space: nowrap; }
+    thead th.act-col, tbody td.act-col { text-align: right; white-space: nowrap; width: 72px; }
     tbody tr { border-bottom: 1px solid var(--border); }
     tbody td { padding: 10px 7px; vertical-align: top; }
     .date-cell { white-space: nowrap; color: #374151; font-size: 12.5px; }
     .recipient-cell { font-weight: 600; color: #1f2937; }
     .amt-in { font-weight: 700; color: var(--success); }
     .amt-out { font-weight: 700; color: var(--danger); }
+
+    .row-actions { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; }
+    .icon-btn {
+      width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border);
+      background: #fff; color: var(--text); display: inline-flex; align-items: center;
+      justify-content: center; cursor: pointer; font-size: 13px; padding: 0;
+      transition: all 0.15s ease;
+    }
+    .icon-btn.edit:hover { border-color: var(--primary); color: var(--primary); background: #eff6ff; }
+    .icon-btn.delete:hover { border-color: var(--danger); color: var(--danger); background: #fef2f2; }
+
+    /* Popup Edit */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45);
+      display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 1000;
+    }
+    .modal-backdrop.hidden { display: none; }
+    .modal-card {
+      width: 100%; max-width: 440px; background: #fff; border-radius: 12px;
+      padding: 18px; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18);
+    }
+    .modal-header {
+      display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;
+    }
+    .modal-header h2 { margin: 0; font-size: 17px; }
+    .modal-close {
+      border: none; background: transparent; font-size: 20px; line-height: 1;
+      cursor: pointer; color: var(--muted); padding: 2px 6px;
+    }
+    .form-field { margin-bottom: 12px; }
+    .form-field label { display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 5px; color: #374151; }
+    .form-field input {
+      width: 100%; padding: 9px 10px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px;
+    }
+    .modal-actions {
+      display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;
+    }
+    .btn-secondary {
+      padding: 8px 14px; border-radius: 8px; border: 1px solid #d1d5db;
+      background: #f3f4f6; color: var(--text); font-weight: 600; cursor: pointer;
+    }
+    .btn-primary {
+      padding: 8px 14px; border-radius: 8px; border: none;
+      background: var(--primary); color: #fff; font-weight: 600; cursor: pointer;
+    }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
 
     .state-box { text-align: center; padding: 24px 12px; color: var(--muted); font-size: 14px; }
     .error-box { padding: 12px; border-radius: 8px; background: #fef2f2; color: #991b1b; font-size: 14px; }
@@ -169,11 +216,43 @@
               <th>Người nhận</th>
               <th class="num">Mức</th>
               <th>Nội dung</th>
+              <th class="act-col">Thao tác</th>
             </tr>
           </thead>
           <tbody id="detailBody"></tbody>
         </table>
       </div>
+    </div>
+  </div>
+
+  <div id="editModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="editModalTitle">Sửa giao dịch</h2>
+        <button type="button" id="closeEditModalBtn" class="modal-close" aria-label="Đóng">×</button>
+      </div>
+      <form id="editTxForm">
+        <div class="form-field">
+          <label for="editTxDate">Ngày</label>
+          <input type="date" id="editTxDate" required />
+        </div>
+        <div class="form-field">
+          <label for="editTxRecipient">Người nhận / Tài khoản liên quan</label>
+          <input type="text" id="editTxRecipient" />
+        </div>
+        <div class="form-field">
+          <label for="editTxAmount">Mức tiền (₫)</label>
+          <input type="text" id="editTxAmount" inputmode="numeric" required />
+        </div>
+        <div class="form-field">
+          <label for="editTxContent">Nội dung / Ghi chú</label>
+          <input type="text" id="editTxContent" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="cancelEditBtn" class="btn-secondary">Hủy</button>
+          <button type="submit" id="saveEditBtn" class="btn-primary">Lưu thay đổi</button>
+        </div>
+      </form>
     </div>
   </div>
 
