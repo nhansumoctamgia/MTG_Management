@@ -1,6 +1,10 @@
 // attendance.js - Toàn bộ logic cho các trang chấm công, thu chi, đơn hàng & tài chính
 
+// Production: 1.0.0
 const API_URL = 'https://script.google.com/macros/s/AKfycby30C_4X1DFeHjMzAeZcidqOBoHCScbZwxSOM707PE8JRl6r_deVv2ZweTbyK7Nzsn4/exec';
+
+// Development: 1.0.0
+//const API_URL = 'https://script.google.com/macros/s/AKfycbwwEwnP5sBGY9qUiWZMIwpRyNfkv98Zxc9MLLCtMHjezNCXQfXkbxfLg2c1MVpcctia/exec';
 const FINANCE_INIT_CACHE_KEY = 'mtg_finance_init_cache_v1';
 const FINANCE_INIT_TTL_MS = 5 * 60 * 1000; // 5 phút
 const CHIEN_ACCOUNT_NAME = 'Quốc Chiến';
@@ -865,7 +869,6 @@ function initIncomePage() {
   el.backBtn?.addEventListener('click', () => navigateBack('finance.html'));
   attachCurrencyInput(el.amountDisplay);
 
-  // Khi chọn hoặc gõ tên người chuyển -> tự động load các công trình của khách hàng đó
   el.sender.addEventListener('input', () => {
     updateProjectsByCustomer(el.sender.value);
   });
@@ -1408,15 +1411,131 @@ function initAccountDetailPage() {
     errorBox: getEl('errorBox'),
     emptyBox: getEl('emptyBox'),
     detailTable: getEl('detailTable'),
-    detailBody: getEl('detailBody')
+    detailBody: getEl('detailBody'),
+    editModal: getEl('editModal'),
+    closeEditModalBtn: getEl('closeEditModalBtn'),
+    cancelEditBtn: getEl('cancelEditBtn'),
+    editTxForm: getEl('editTxForm'),
+    editTxDate: getEl('editTxDate'),
+    editTxRecipient: getEl('editTxRecipient'),
+    editTxAmount: getEl('editTxAmount'),
+    editTxContent: getEl('editTxContent'),
+    saveEditBtn: getEl('saveEditBtn')
   };
 
   let activeTxType = initialType; // 'expense' | 'income'
   let balanceByAccount = {};
+  let editingRow = null;
   const memoryCache = {}; // { [accountName]: { [filterKey]: { expense: [...], income: [...] } } }
 
   el.accountSelect.disabled = isChienGroup;
   el.backBtn?.addEventListener('click', () => navigateBack('finance.html'));
+  attachCurrencyInput(el.editTxAmount);
+
+  function openEditModal(row) {
+    editingRow = row;
+    if (!el.editModal) return;
+    el.editTxDate.value = String(row.date || '').slice(0, 10) || getTodayISO();
+    el.editTxRecipient.value = row.recipient || '';
+    const amt = Number(row.amount) || 0;
+    el.editTxAmount.value = amt > 0 ? amt.toLocaleString('vi-VN') : '';
+    el.editTxContent.value = row.content || '';
+    el.editModal.classList.remove('hidden');
+  }
+
+  function closeEditModal() {
+    editingRow = null;
+    el.editModal?.classList.add('hidden');
+    el.editTxForm?.reset();
+  }
+
+  async function handleDeleteRow(row) {
+    const ok = window.confirm(
+      `Bạn có chắc muốn xóa giao dịch ngày ${formatShortDateVN(row.date)} (${formatVND(row.amount)}) không?`
+    );
+    if (!ok) return;
+
+    const selectedFilter = el.monthFilterSelect?.value || 'all';
+    const year =
+      String(row.date || '').match(/^(\d{4})/)?.[1] ||
+      (selectedFilter.includes('/') ? selectedFilter.split('/')[1] : String(new Date().getFullYear()));
+
+    try {
+      const json = await postJson({
+        action: 'deleteAccountTransaction',
+        id: row.id || '',
+        row_number: row.row_number || '',
+        source: row.source || (activeTxType === 'income' ? 'income' : 'expense'),
+        type: activeTxType,
+        year
+      });
+      if (json.status !== 'success') {
+        alert(json.message || 'Xóa giao dịch thất bại.');
+        return;
+      }
+      window.location.reload();
+    } catch {
+      alert('Lỗi kết nối khi xóa giao dịch.');
+    }
+  }
+
+  el.closeEditModalBtn?.addEventListener('click', closeEditModal);
+  el.cancelEditBtn?.addEventListener('click', closeEditModal);
+  el.editModal?.addEventListener('click', (e) => {
+    if (e.target === el.editModal) closeEditModal();
+  });
+
+  el.editTxForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!editingRow) return;
+
+    const amount = parseVND(el.editTxAmount.value);
+    const dateVal = el.editTxDate.value;
+    const recipientVal = el.editTxRecipient.value.trim();
+    const contentVal = el.editTxContent.value.trim();
+
+    if (!dateVal || amount <= 0) {
+      alert('Vui lòng nhập ngày hợp lệ và mức tiền lớn hơn 0.');
+      return;
+    }
+
+    const year =
+      String(editingRow.date || '').match(/^(\d{4})/)?.[1] ||
+      dateVal.slice(0, 4);
+
+    if (el.saveEditBtn) {
+      el.saveEditBtn.disabled = true;
+      el.saveEditBtn.textContent = 'Đang lưu...';
+    }
+
+    try {
+      const json = await postJson({
+        action: 'updateAccountTransaction',
+        id: editingRow.id || '',
+        row_number: editingRow.row_number || '',
+        source: editingRow.source || (activeTxType === 'income' ? 'income' : 'expense'),
+        type: activeTxType,
+        year,
+        date: dateVal,
+        recipient: recipientVal,
+        amount,
+        content: contentVal
+      });
+      if (json.status !== 'success') {
+        alert(json.message || 'Cập nhật giao dịch thất bại.');
+        return;
+      }
+      closeEditModal();
+      window.location.reload();
+    } catch {
+      alert('Lỗi kết nối khi cập nhật giao dịch.');
+    } finally {
+      if (el.saveEditBtn) {
+        el.saveEditBtn.disabled = false;
+        el.saveEditBtn.textContent = 'Lưu thay đổi';
+      }
+    }
+  });
 
   function getRecentMonths(count = 6) {
     const now = new Date();
@@ -1569,7 +1688,21 @@ function initAccountDetailPage() {
         <td class="recipient-cell">${escapeHtml(row.recipient || '--')}</td>
         <td class="num ${activeTxType === 'income' ? 'amt-in' : 'amt-out'}">${formatVND(amt)}</td>
         <td>${escapeHtml(row.content || '')}</td>
+        <td class="act-col">
+          <div class="row-actions">
+            <button type="button" class="icon-btn edit" title="Sửa" aria-label="Sửa">✎</button>
+            <button type="button" class="icon-btn delete" title="Xóa" aria-label="Xóa">🗑</button>
+          </div>
+        </td>
       `;
+      tr.querySelector('.icon-btn.edit')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openEditModal(row);
+      });
+      tr.querySelector('.icon-btn.delete')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        handleDeleteRow(row);
+      });
       el.detailBody.appendChild(tr);
     });
 
@@ -1836,7 +1969,6 @@ function initTransferPage() {
       if (json.status === 'success' && Array.isArray(json.data)) {
         accounts = json.data;
       } else {
-        // Fallback nếu bản deploy Apps Script chưa có action getAccountBalances
         const fallbackJson = await fetchFinanceInitData({ forceRefresh: true });
         accounts = (fallbackJson.data?.accounts || []).map((a) => ({
           ...a,
