@@ -1,10 +1,10 @@
 // attendance.js - Toàn bộ logic cho các trang chấm công, thu chi, đơn hàng & tài chính
 
 // Production: 1.0.0
-const API_URL = 'https://script.google.com/macros/s/AKfycby30C_4X1DFeHjMzAeZcidqOBoHCScbZwxSOM707PE8JRl6r_deVv2ZweTbyK7Nzsn4/exec';
+// const API_URL = 'https://script.google.com/macros/s/AKfycby30C_4X1DFeHjMzAeZcidqOBoHCScbZwxSOM707PE8JRl6r_deVv2ZweTbyK7Nzsn4/exec';
 
 // Development: 1.0.0
-//const API_URL = 'https://script.google.com/macros/s/AKfycbwwEwnP5sBGY9qUiWZMIwpRyNfkv98Zxc9MLLCtMHjezNCXQfXkbxfLg2c1MVpcctia/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbwwEwnP5sBGY9qUiWZMIwpRyNfkv98Zxc9MLLCtMHjezNCXQfXkbxfLg2c1MVpcctia/exec';
 const FINANCE_INIT_CACHE_KEY = 'mtg_finance_init_cache_v1';
 const FINANCE_INIT_TTL_MS = 5 * 60 * 1000; // 5 phút
 const CHIEN_ACCOUNT_NAME = 'Quốc Chiến';
@@ -2151,6 +2151,632 @@ function initManagementPage() {
   loadTotalAccounts();
 }
 
+// ─── 7. Trang Danh sách công trình (projects.html) ──────────────────────────
+
+function initProjectsPage() {
+  let projectsData = [];
+  let customersData = [];
+  let isSubmitting = false;
+
+      const el = {
+        alert: getEl('pageAlert'),
+        tableWrap: getEl('projectTableWrap'),
+        tbody: getEl('projectTableBody'),
+        empty: getEl('emptyProjectState'),
+        countText: getEl('projectCountText'),
+        refreshBtn: getEl('refreshBtn'),
+        filterStatus: getEl('filterStatus'),
+        filterCustomer: getEl('filterCustomer'),
+        clearCustomerBtn: getEl('clearCustomerFilterBtn'),
+        filterCustomerSuggestions: getEl('filterCustomerSuggestions'),
+        editCustomerSuggestions: getEl('editCustomerSuggestions'),
+        quickTabs: document.querySelectorAll('#quickFilterTabs .filter-chip'),
+        modal: getEl('editProjectModal'),
+        form: getEl('editProjectForm'),
+        editId: getEl('editProjectId'),
+        editRowNumber: getEl('editRowNumber'),
+        editCustomer: getEl('editCustomerName'),
+        editName: getEl('editProjectName'),
+        editStatus: getEl('editProjectStatus'),
+        editAddress: getEl('editProjectAddress'),
+        editMaps: getEl('editMapsLink'),
+        editQuote: getEl('editQuoteLink'),
+        saveEditBtn: getEl('saveEditBtn'),
+        closeModalBtn: getEl('closeEditModalBtn'),
+        cancelEditBtn: getEl('cancelEditBtn')
+      };
+
+  function syncClearCustomerButton() {
+    if (!el.clearCustomerBtn || !el.filterCustomer) return;
+    const hasText = Boolean(el.filterCustomer.value.trim());
+    el.clearCustomerBtn.classList.toggle('hidden', !hasText);
+  }
+
+  function showAlert(type, message) {
+    if (!el.alert) return;
+    el.alert.className = `alert-box ${type}`;
+    el.alert.textContent = message;
+  }
+
+  function hideAlert() {
+    if (!el.alert) return;
+    el.alert.className = 'alert-box';
+    el.alert.textContent = '';
+  }
+
+  function getStatusClass(status) {
+    switch (status) {
+      case 'Đang thi công': return 'status-active';
+      case 'Hoàn thành': return 'status-done';
+      case 'Tạm dừng':
+      case 'Hủy': return 'status-cancel';
+      default: return 'status-pending';
+    }
+  }
+
+  function refreshCustomerDatalists() {
+    const nameSet = new Set();
+    customersData.forEach((c) => {
+      const name = typeof c === 'string' ? c : c.name;
+      if (name && name.trim()) nameSet.add(name.trim());
+    });
+    projectsData.forEach((p) => {
+      if (p.customer_name && p.customer_name.trim()) nameSet.add(p.customer_name.trim());
+    });
+
+    const optionsHtml = Array.from(nameSet)
+      .map((c) => `<option value="${escapeHtml(c)}"></option>`)
+      .join('');
+
+    if (el.filterCustomerSuggestions) el.filterCustomerSuggestions.innerHTML = optionsHtml;
+    if (el.editCustomerSuggestions) el.editCustomerSuggestions.innerHTML = optionsHtml;
+
+  }
+
+    function openEditModal(projectId, rowNumber) {
+    const item = projectsData.find(
+      (p) => (projectId && p.project_id === projectId) || (rowNumber && p.row_number === rowNumber)
+    );
+    if (!item || !el.modal) return;
+
+    el.editId.value = item.project_id || '';
+    el.editRowNumber.value = item.row_number || '';
+    el.editCustomer.value = item.customer_name || '';
+    el.editName.value = item.project_name || '';
+    el.editStatus.value = item.status || 'Đang báo giá';
+    el.editAddress.value = item.address || '';
+    el.editMaps.value = item.maps_link || '';
+    el.editQuote.value = item.quote_link || '';
+
+    el.modal.classList.remove('hidden');
+  }
+
+  function closeEditModal() {
+    el.modal?.classList.add('hidden');
+  }
+
+  el.closeModalBtn?.addEventListener('click', closeEditModal);
+  el.cancelEditBtn?.addEventListener('click', closeEditModal);
+  el.modal?.addEventListener('click', (e) => {
+    if (e.target === el.modal && !isSubmitting) closeEditModal();
+  });
+
+  el.form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+
+    isSubmitting = true;
+    renderProjects();
+    if (el.saveEditBtn) {
+      el.saveEditBtn.disabled = true;
+      el.saveEditBtn.textContent = 'Đang lưu...';
+    }
+    hideAlert();
+
+    const payload = {
+      action: 'updateProject',
+      project_id: el.editId.value.trim(),
+      row_number: Number(el.editRowNumber.value) || 0,
+      customer_name: el.editCustomer.value.trim(),
+      project_name: el.editName.value.trim(),
+      status: el.editStatus.value,
+      address: el.editAddress.value.trim(),
+      maps_link: el.editMaps.value.trim(),
+      quote_link: el.editQuote.value.trim()
+    };
+
+    try {
+      const result = await postJson(payload);
+      if (result.status !== 'success') {
+        throw new Error(result.message || 'Cập nhật công trình thất bại.');
+      }
+
+      try { sessionStorage.removeItem(FINANCE_INIT_CACHE_KEY); } catch {}
+      closeEditModal();
+      showAlert('success', result.message || 'Đã cập nhật công trình thành công!');
+      await loadProjectsFromApi();
+    } catch (err) {
+      console.error('updateProject error:', err);
+      closeEditModal();
+      showAlert('error', `Lỗi cập nhật: ${err.message || err}`);
+    } finally {
+      isSubmitting = false;
+      if (el.saveEditBtn) {
+        el.saveEditBtn.disabled = false;
+        el.saveEditBtn.textContent = 'Lưu thay đổi';
+      }
+      renderProjects();
+    }
+  });
+
+  function renderProjects() {
+    const statusKeyword = (el.filterStatus?.value || '').trim();
+    const customerKeyword = (el.filterCustomer?.value || '').trim().toLowerCase();
+
+    const filtered = projectsData.filter((item) => {
+      const matchStatus = matchProjectStatus(item.status, statusKeyword);
+      const matchCustomer =
+        !customerKeyword || String(item.customer_name || '').toLowerCase().includes(customerKeyword);
+      return matchStatus && matchCustomer;
+    });
+
+    if (el.countText) {
+      el.countText.textContent = `Hiển thị ${filtered.length} công trình`;
+    }
+
+    if (filtered.length === 0) {
+      if (el.tbody) el.tbody.innerHTML = '';
+      el.tableWrap?.classList.add('hidden');
+      el.empty?.classList.remove('hidden');
+      return;
+    }
+
+    el.empty?.classList.add('hidden');
+    el.tableWrap?.classList.remove('hidden');
+    if (!el.tbody) return;
+
+        el.tbody.innerHTML = filtered
+      .map((item) => {
+        const quoteCell = item.quote_link
+          ? `<a href="${escapeHtml(item.quote_link)}" target="_blank" rel="noopener noreferrer" class="quote-link">Xem báo giá ↗</a>`
+          : `<span class="no-link">Chưa có</span>`;
+
+        return `
+          <tr>
+            <td class="col-name">${escapeHtml(item.project_name)}</td>
+            <td class="col-status"><span class="status-badge ${getStatusClass(item.status)}">${escapeHtml(item.status)}</span></td>
+            <td class="col-value">${formatVND(item.total_value)}</td>
+            <td class="col-quote">${quoteCell}</td>
+            <td class="col-actions">
+              <div class="row-actions">
+                <button
+                  type="button"
+                  class="icon-btn edit"
+                  data-id="${escapeHtml(item.project_id)}"
+                  data-row="${item.row_number || ''}"
+                  title="Sửa công trình"
+                  aria-label="Sửa công trình"
+                  ${isSubmitting ? 'disabled' : ''}
+                >✎</button>
+                <button
+                  type="button"
+                  class="icon-btn delete"
+                  data-id="${escapeHtml(item.project_id)}"
+                  data-row="${item.row_number || ''}"
+                  title="Xóa công trình"
+                  aria-label="Xóa công trình"
+                  ${isSubmitting ? 'disabled' : ''}
+                >🗑</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    el.tbody.querySelectorAll('.icon-btn.edit').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (typeof openEditModal === 'function') {
+          openEditModal(btn.dataset.id, Number(btn.dataset.row) || 0);
+        }
+      });
+    });
+
+    el.tbody.querySelectorAll('.icon-btn.delete').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        deleteProject(btn.dataset.id, Number(btn.dataset.row) || 0);
+      });
+    });
+      el.filterStatus?.addEventListener('change', renderProjects);
+      el.filterCustomer?.addEventListener('input', () => {
+        syncClearCustomerButton();
+        renderProjects();
+      });
+      el.clearCustomerBtn?.addEventListener('click', () => {
+        if (!el.filterCustomer) return;
+        el.filterCustomer.value = '';
+        syncClearCustomerButton();
+        renderProjects();
+        el.filterCustomer.focus();
+      });
+  }
+
+  function normalizeProjectItems(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    return rawList
+      .map((item, idx) => {
+        if (typeof item === 'string') {
+          const name = item.trim();
+          if (!name) return null;
+          return {
+            project_id: `PRJ_${idx + 1}`,
+            row_number: idx + 2,
+            project_name: name,
+            status: 'Đang thi công',
+            customer_name: '',
+            quote_link: '',
+            total_value: 0
+          };
+        }
+        if (!item || typeof item !== 'object') return null;
+        const projectName = String(item.project_name || item.name || '').trim();
+        if (!projectName) return null;
+        return {
+          project_id: String(item.project_id || item.id || '').trim(),
+          row_number: Number(item.row_number) || idx + 2,
+          project_name: projectName,
+          status: String(item.status || 'Đang báo giá').trim(),
+          customer_name: String(
+            item.customer_name || item.khachhang || item['KhachHang'] || ''
+          ).trim(),
+          quote_link: String(item.quote_link || item.quotelink || item['QuoteLink'] || '').trim(),
+          total_value: Number(item.total_value ?? item.tonggiatri ?? item['TongGiaTri'] ?? 0) || 0
+        };
+      })
+      .filter(Boolean);
+  }
+
+  async function loadProjectsFromApi() {
+    hideAlert();
+    if (el.countText) el.countText.textContent = 'Đang tải danh sách công trình...';
+
+    try {
+      const url = `${API_URL}?action=getProjectsInitData&_t=${Date.now()}`;
+      const res = await fetch(url, { cache: 'no-store' });
+      const text = await res.text();
+      const json = JSON.parse(text);
+
+      if (json.status !== 'success') {
+        throw new Error(json.message || 'Không thể tải danh sách công trình.');
+      }
+
+      const rawProjects = Array.isArray(json.data)
+        ? json.data
+        : Array.isArray(json.data?.projects)
+          ? json.data.projects
+          : [];
+
+      projectsData = normalizeProjectItems(rawProjects);
+
+      if (Array.isArray(json.data?.customers) && json.data.customers.length > 0) {
+        customersData = json.data.customers;
+      } else {
+        try {
+          const finJson = await fetchFinanceInitData({ forceRefresh: true });
+          if (Array.isArray(finJson?.data?.customers)) {
+            customersData = finJson.data.customers;
+          }
+        } catch {}
+      }
+
+      refreshCustomerDatalists();
+      renderProjects();
+    } catch (err) {
+      console.error('loadProjectsFromApi error:', err);
+      if (el.countText) el.countText.textContent = 'Hiển thị 0 công trình';
+      if (el.tbody) el.tbody.innerHTML = '';
+      el.tableWrap?.classList.add('hidden');
+      el.empty?.classList.add('hidden');
+      showAlert('error', `Không kết nối được tới API: ${err.message || err}`);
+    }
+  }
+
+    async function deleteProject(projectId, rowNumber) {
+    if (isSubmitting) return;
+    const item = projectsData.find(
+      (p) => (projectId && p.project_id === projectId) || (rowNumber && p.row_number === rowNumber)
+    );
+    if (!item) return;
+
+    const ok = window.confirm(
+      `Bạn có chắc muốn xóa công trình "${item.project_name}" không?`
+    );
+    if (!ok) return;
+
+    isSubmitting = true;
+    renderProjects();
+    hideAlert();
+
+    try {
+      const result = await postJson({
+        action: 'deleteProject',
+        project_id: item.project_id || '',
+        row_number: item.row_number || 0
+      });
+
+      if (result.status !== 'success') {
+        throw new Error(result.message || 'Xóa công trình thất bại.');
+      }
+
+      try { sessionStorage.removeItem(FINANCE_INIT_CACHE_KEY); } catch {}
+      showAlert('success', result.message || 'Đã xóa công trình thành công.');
+      await loadProjectsFromApi();
+    } catch (err) {
+      console.error('deleteProject error:', err);
+      showAlert('error', `Lỗi xóa công trình: ${err.message || err}`);
+    } finally {
+      isSubmitting = false;
+      renderProjects();
+    }
+  }
+
+  el.filterStatus?.addEventListener('change', renderProjects);
+  el.filterCustomer?.addEventListener('input', renderProjects);
+  el.refreshBtn?.addEventListener('click', loadProjectsFromApi);
+
+  el.quickTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      el.quickTabs.forEach((t) => t.classList.remove('active'));
+      tab.classList.add('active');
+      const mode = tab.dataset.mode;
+            if (mode === 'all') {
+        if (el.filterStatus) el.filterStatus.value = 'Đang triển khai';
+        if (el.filterCustomer) el.filterCustomer.value = '';
+        syncClearCustomerButton();
+        renderProjects();
+      } else if (mode === 'status') {
+        el.filterStatus?.focus();
+      } else if (mode === 'customer') {
+        el.filterCustomer?.focus();
+      }
+    });
+  });
+
+    function normalizeStatusText(val) {
+      return String(val || '').trim().toLowerCase();
+    }
+
+    function matchProjectStatus(itemStatus, selectedStatus) {
+      const st = normalizeStatusText(itemStatus);
+      if (!selectedStatus) return true;
+
+      if (selectedStatus === 'Đang triển khai') {
+        return st !== 'đã bàn giao' && st !== 'đã hủy';
+      }
+      if (selectedStatus === 'Đã bàn giao') {
+        return st === 'đã bàn giao';
+      }
+      if (selectedStatus === 'Đã hủy') {
+        return st === 'đã hủy';
+      }
+      return normalizeStatusText(itemStatus) === normalizeStatusText(selectedStatus);
+    }
+  loadProjectsFromApi();
+}
+
+  function normalizeProjectItems(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    return rawList
+      .map((item, idx) => {
+        if (typeof item === 'string') {
+          const name = item.trim();
+          if (!name) return null;
+          return {
+            project_id: `PRJ_${idx + 1}`,
+            row_number: idx + 2,
+            project_name: name,
+            status: 'Đang thi công',
+            customer_name: '',
+            address: '',
+            maps_link: '',
+            quote_link: '',
+            total_value: 0
+          };
+        }
+        if (!item || typeof item !== 'object') return null;
+        const projectName = String(item.project_name || item.name || '').trim();
+        if (!projectName) return null;
+        return {
+          project_id: String(item.project_id || item.id || '').trim(),
+          row_number: Number(item.row_number) || idx + 2,
+          project_name: projectName,
+          status: String(item.status || 'Đang báo giá').trim(),
+          customer_name: String(
+            item.customer_name || item.khachhang || item['KhachHang'] || ''
+          ).trim(),
+          address: String(item.address || item.diachi || item['DiaChi'] || '').trim(),
+          maps_link: String(item.maps_link || item.maplink || item['MapLink'] || '').trim(),
+          quote_link: String(item.quote_link || item.quotelink || item['QuoteLink'] || '').trim(),
+          total_value: Number(item.total_value ?? item.tonggiatri ?? item['TongGiaTri'] ?? 0) || 0
+        };
+      })
+      .filter(Boolean);
+  }
+
+  async function loadProjectsFromApi() {
+    hideAlert();
+    if (el.countText) el.countText.textContent = 'Đang tải danh sách công trình...';
+
+    try {
+      const url = `${API_URL}?action=getProjectsInitData&_t=${Date.now()}`;
+      const res = await fetch(url, { cache: 'no-store' });
+      const text = await res.text();
+      const json = JSON.parse(text);
+
+      if (json.status !== 'success') {
+        throw new Error(json.message || 'Không thể tải danh sách công trình.');
+      }
+
+      const rawProjects = Array.isArray(json.data)
+        ? json.data
+        : Array.isArray(json.data?.projects)
+          ? json.data.projects
+          : [];
+
+      projectsData = normalizeProjectItems(rawProjects);
+
+      if (Array.isArray(json.data?.customers) && json.data.customers.length > 0) {
+        customersData = json.data.customers;
+      } else {
+        try {
+          const finJson = await fetchFinanceInitData({ forceRefresh: true });
+          if (Array.isArray(finJson?.data?.customers)) {
+            customersData = finJson.data.customers;
+          }
+        } catch {
+          // Bỏ qua nếu không có customers
+        }
+      }
+
+      refreshCustomerDatalists();
+      renderProjects();
+    } catch (err) {
+      console.error('loadProjectsFromApi error:', err);
+      if (el.countText) el.countText.textContent = 'Hiển thị 0 công trình';
+      if (el.list) el.list.innerHTML = '';
+      if (el.empty) el.empty.style.display = 'none';
+      showAlert('error', `Không kết nối được tới API: ${err.message || err}`);
+    }
+  }
+
+// ─── 8. Trang Thêm công trình (project-add.html) ────────────────────────────
+
+function initProjectAddPage() {
+  const form = getEl('addProjectForm');
+  const statusMsg = getEl('formStatusMsg');
+  const customerInput = getEl('customerName');
+  const customerSuggestList = getEl('customerSuggestList');
+  const mapsInput = getEl('mapsLink');
+  const addressInput = getEl('projectAddress');
+  const openMapsBtn = getEl('openMapsBtn');
+  const submitBtn = getEl('submitBtn');
+
+  let knownCustomers = [];
+
+  function showStatus(type, text) {
+    if (!statusMsg) return;
+    statusMsg.className = `status-msg ${type}`;
+    statusMsg.textContent = text;
+  }
+
+  function renderCustomerSuggestions(customers) {
+    if (!customerSuggestList) return;
+    customerSuggestList.innerHTML = '';
+    (Array.isArray(customers) ? customers : []).forEach((c) => {
+      const name = typeof c === 'string' ? c : c.name;
+      if (!name || !name.trim()) return;
+      const opt = document.createElement('option');
+      opt.value = name.trim();
+      const meta = typeof c === 'object' ? [c.category, c.address].filter(Boolean).join(' · ') : '';
+      if (meta) opt.label = `${name.trim()} (${meta})`;
+      customerSuggestList.appendChild(opt);
+    });
+  }
+
+    async function loadCustomerSuggestions() {
+    try {
+      const url = `${API_URL}?action=getProjectsInitData&_t=${Date.now()}`;
+      const res = await fetch(url, { cache: 'no-store' });
+      const text = await res.text();
+      const json = JSON.parse(text);
+
+      if (json.status === 'success' && Array.isArray(json.data?.customers)) {
+        knownCustomers = json.data.customers;
+        renderCustomerSuggestions(knownCustomers);
+        return;
+      }
+
+      const finJson = await fetchFinanceInitData({ forceRefresh: true });
+      if (finJson?.status === 'success' && Array.isArray(finJson.data?.customers)) {
+        knownCustomers = finJson.data.customers;
+        renderCustomerSuggestions(knownCustomers);
+      }
+    } catch (err) {
+      console.warn('Không tải được danh sách khách hàng gợi ý:', err);
+    } finally {
+      if (customerInput) customerInput.placeholder = 'Nhập hoặc chọn khách hàng...';
+    }
+  }
+
+  customerInput?.addEventListener('change', () => {
+    if (!addressInput || addressInput.value.trim()) return;
+    const val = customerInput.value.trim().toLowerCase();
+    const matched = knownCustomers.find(
+      (c) => typeof c === 'object' && String(c.name || '').trim().toLowerCase() === val
+    );
+    if (matched && matched.address) {
+      addressInput.value = matched.address;
+    }
+  });
+
+  openMapsBtn?.addEventListener('click', () => {
+    const link = mapsInput?.value.trim() || '';
+    if (link) {
+      window.open(link, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const addr = addressInput?.value.trim() || '';
+    const searchUrl = addr
+      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}`
+      : 'https://www.google.com/maps';
+    window.open(searchUrl, '_blank', 'noopener,noreferrer');
+  });
+
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Đang lưu...';
+    }
+    if (statusMsg) statusMsg.className = 'status-msg';
+
+    const payload = {
+      action: 'insertProject',
+      customer_name: customerInput?.value.trim() || '',
+      project_name: getEl('projectName')?.value.trim() || '',
+      address: addressInput?.value.trim() || '',
+      maps_link: mapsInput?.value.trim() || '',
+      quote_link: getEl('quoteLink')?.value.trim() || '',
+      status: 'Đang báo giá',
+      created_by: getCurrentUserName()
+    };
+
+    try {
+      const json = await postJson(payload);
+      if (json.status !== 'success') {
+        throw new Error(json.message || 'Lưu công trình thất bại.');
+      }
+
+      try { sessionStorage.removeItem(FINANCE_INIT_CACHE_KEY); } catch {}
+      showStatus('success', json.message || 'Đã lưu công trình thành công! Đang chuyển về danh sách...');
+      setTimeout(() => {
+        window.location.href = 'projects.html';
+      }, 700);
+    } catch (err) {
+      console.error('insertProject error:', err);
+      showStatus('error', `Lỗi lưu dữ liệu: ${err.message || err}`);
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Lưu công trình';
+      }
+    }
+  });
+
+  loadCustomerSuggestions();
+}
+
 // ─── Router: tự nhận biết đang ở trang nào và khởi tạo đúng ─────────────────
 
 (function router() {
@@ -2164,4 +2790,6 @@ function initManagementPage() {
   if (getEl('accountTable'))     return initFinancePage();
   if (getEl('detailTable'))      return initAccountDetailPage();
   if (getEl('transferForm'))     return initTransferPage();
+  if (getEl('projectTableBody'))      return initProjectsPage();
+  if (getEl('addProjectForm'))   return initProjectAddPage();
 })();

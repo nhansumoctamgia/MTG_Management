@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Danh sách công trình</title>
+  <meta name="theme-color" content="#1a73e8" />
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --primary: #1a73e8;
+      --success: #059669;
+      --warning: #d97706;
+      --danger: #dc2626;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+    .container {
+      max-width: 760px; margin: 0 auto; background: var(--card);
+      border-radius: 12px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+    }
+
+    /* Header */
+    .header-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 16px; gap: 10px;
+    }
+    .header-left { display: flex; align-items: center; gap: 10px; }
+    .back-btn {
+      width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--border);
+      background: #f8fafc; color: var(--text); font-size: 16px; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+      text-decoration: none;
+    }
+    .back-btn:hover { background: #eff6ff; border-color: var(--primary); color: var(--primary); }
+    h1 { margin: 0; font-size: 19px; }
+
+    .btn-add {
+      padding: 9px 14px; border-radius: 8px; border: none;
+      background: var(--primary); color: #fff; font-size: 13.5px; font-weight: 600;
+      cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+      white-space: nowrap;
+    }
+    .btn-add:hover { background: #1557b0; }
+
+    /* Banner thông báo */
+    .alert-box {
+      padding: 10px 12px; border-radius: 8px; font-size: 13.5px;
+      margin-bottom: 14px; display: none;
+    }
+    .alert-box.success { display: block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+    .alert-box.error { display: block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+
+    /* Filter Box */
+    .filter-box {
+      background: #f8fafc; border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px; margin-bottom: 16px;
+    }
+    .filter-tabs {
+      display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap;
+    }
+    .filter-chip {
+      padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border);
+      background: #fff; color: var(--muted); font-size: 12.5px; font-weight: 600;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .filter-chip.active {
+      background: var(--primary); color: #fff; border-color: var(--primary);
+    }
+    .filter-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+    }
+    @media (max-width: 480px) {
+      .filter-grid { grid-template-columns: 1fr; }
+    }
+    .filter-control {
+      width: 100%; padding: 8px 10px; border: 1px solid #d1d5db;
+      border-radius: 8px; font-size: 13.5px; background: #fff; color: var(--text);
+    }
+    .filter-control:focus { outline: none; border-color: var(--primary); }
+
+    /* Summary count */
+    .list-meta {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12.5px; color: var(--muted); margin-bottom: 10px;
+    }
+    .btn-refresh {
+      border: none; background: transparent; color: var(--primary);
+      font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 2px 6px;
+    }
+    .btn-refresh:hover { text-decoration: underline; }
+
+    /* Table */
+    .table-wrap {
+      width: 100%; overflow-x: auto;
+      border: 1px solid var(--border); border-radius: 10px; background: #fff;
+    }
+    .project-table {
+      width: 100%; border-collapse: collapse; font-size: 13.5px;
+    }
+    .project-table th,
+    .project-table td {
+      padding: 11px 12px; border-bottom: 1px solid var(--border);
+      text-align: left; vertical-align: middle;
+    }
+    .project-table th {
+      background: #f8fafc; font-weight: 700; color: #374151;
+      white-space: nowrap;
+    }
+    .project-table tbody tr:last-child td { border-bottom: none; }
+    .project-table tbody tr:hover { background: #f8fafc; }
+
+    .col-name { font-weight: 600; color: var(--text); min-width: 180px; }
+    .col-status { white-space: nowrap; }
+    .col-value { white-space: nowrap; font-weight: 700; color: var(--success); }
+    .col-quote { white-space: nowrap; }
+
+    /* Status Badges */
+    .status-badge {
+      display: inline-block; padding: 4px 9px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 700;
+    }
+    .status-pending { background: #fffbeb; color: var(--warning); }
+    .status-active { background: #eff6ff; color: var(--primary); }
+    .status-done { background: #ecfdf5; color: var(--success); }
+    .status-cancel { background: #fef2f2; color: var(--danger); }
+
+    .quote-link {
+      color: var(--primary); text-decoration: none; font-weight: 600;
+    }
+    .quote-link:hover { text-decoration: underline; }
+    .no-link { color: var(--muted); font-style: italic; }
+
+    .empty-state {
+      text-align: center; padding: 28px 16px; color: var(--muted);
+      border: 1px dashed var(--border); border-radius: 10px; font-size: 14px;
+    }
+    .hidden { display: none; }
+        .filter-input-wrap {
+      position: relative; display: flex; align-items: center;
+    }
+    .filter-input-wrap .filter-control {
+      padding-right: 30px;
+    }
+    .clear-input-btn {
+      position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+      width: 20px; height: 20px; border: none; border-radius: 50%;
+      background: #e5e7eb; color: #4b5563; font-size: 13px; line-height: 1;
+      font-weight: 700; cursor: pointer; display: inline-flex;
+      align-items: center; justify-content: center; padding: 0;
+    }
+    .clear-input-btn:hover {
+      background: #d1d5db; color: #111827;
+    }
+        .col-actions { white-space: nowrap; text-align: right; }
+    .row-actions {
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .icon-btn {
+      width: 30px; height: 30px; border-radius: 7px;
+      border: 1px solid var(--border); background: #f8fafc;
+      color: var(--text); font-size: 14px; line-height: 1;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+      transition: all 0.15s ease;
+    }
+    .icon-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .icon-btn.edit:hover:not(:disabled) {
+      border-color: var(--primary); color: var(--primary); background: #eff6ff;
+    }
+    .icon-btn.delete:hover:not(:disabled) {
+      border-color: var(--danger); color: var(--danger); background: #fef2f2;
+    }
+        /* Popup Edit Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.48);
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px; z-index: 1000;
+    }
+    .modal-backdrop.hidden { display: none; }
+    .modal-card {
+      width: 100%; max-width: 460px; max-height: 90vh; overflow-y: auto;
+      background: #fff; border-radius: 12px; padding: 18px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.2);
+    }
+    .modal-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+    }
+    .modal-header h2 { margin: 0; font-size: 17px; }
+    .modal-close {
+      border: none; background: transparent; font-size: 22px; line-height: 1;
+      cursor: pointer; color: var(--muted); padding: 2px 6px;
+    }
+    .form-field { margin-bottom: 12px; }
+    .form-field label {
+      display: block; font-size: 12.5px; font-weight: 600;
+      margin-bottom: 5px; color: #374151;
+    }
+    .form-field input, .form-field select {
+      width: 100%; padding: 9px 10px; border: 1px solid #d1d5db;
+      border-radius: 8px; font-size: 14px; background: #fff; color: var(--text);
+    }
+    .form-field input:focus, .form-field select:focus {
+      outline: none; border-color: var(--primary);
+    }
+    .modal-actions {
+      display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;
+    }
+    .btn-secondary {
+      padding: 9px 14px; border-radius: 8px; border: 1px solid #d1d5db;
+      background: #f3f4f6; color: var(--text); font-weight: 600; cursor: pointer;
+    }
+    .btn-primary {
+      padding: 9px 14px; border-radius: 8px; border: none;
+      background: var(--primary); color: #fff; font-weight: 600; cursor: pointer;
+    }
+    .btn-primary:hover:not(:disabled) { background: #1557b0; }
+    .btn-primary:disabled { opacity: 0.65; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header-bar">
+      <div class="header-left">
+        <a href="index.html" class="back-btn" aria-label="Quay lại">←</a>
+        <h1>Công trình</h1>
+      </div>
+      <a href="project-add.html" class="btn-add">+ Thêm công trình</a>
+    </div>
+
+    <div id="pageAlert" class="alert-box"></div>
+
+    <div class="filter-box">
+      <div class="filter-tabs" id="quickFilterTabs">
+        <button type="button" class="filter-chip active" data-mode="all">Toàn bộ</button>
+        <button type="button" class="filter-chip" data-mode="status">Theo trạng thái</button>
+        <button type="button" class="filter-chip" data-mode="customer">Theo khách hàng</button>
+      </div>
+      <div class="filter-grid">
+            <select id="filterStatus" class="filter-control" aria-label="Lọc theo trạng thái">
+            <option value="Đang triển khai" selected>Đang triển khai</option>
+            <option value="Đã bàn giao">Đã bàn giao</option>
+            <option value="Đã hủy">Đã hủy</option>
+            </select>
+        <div class="filter-input-wrap">
+          <input
+            type="text"
+            id="filterCustomer"
+            class="filter-control"
+            list="filterCustomerSuggestions"
+            placeholder="Lọc theo tên khách hàng..."
+            aria-label="Lọc theo tên khách hàng"
+          />
+          <button
+            type="button"
+            id="clearCustomerFilterBtn"
+            class="clear-input-btn hidden"
+            aria-label="Xóa lọc tên khách hàng"
+            title="Xóa tìm kiếm"
+          >×</button>
+        </div>
+        <datalist id="filterCustomerSuggestions"></datalist>
+      </div>
+    </div>
+
+    <div class="list-meta">
+      <span id="projectCountText">Đang tải danh sách công trình...</span>
+      <button type="button" id="refreshBtn" class="btn-refresh">↻ Làm mới</button>
+    </div>
+
+    <div id="projectTableWrap" class="table-wrap hidden">
+      <table class="project-table">
+        <thead>
+          <tr>
+            <th>Tên công trình</th>
+            <th>Trạng thái</th>
+            <th>Tổng giá trị</th>
+            <th>Link báo giá</th>
+            <th>Thao tác</th>
+          </tr>
+        </thead>
+        <tbody id="projectTableBody"></tbody>
+      </table>
+    </div>
+
+    <div id="emptyProjectState" class="empty-state hidden">
+      Không tìm thấy công trình nào phù hợp.
+    </div>
+  </div>
+
+  <script src="attendance.js"></script>
+</body>
+</html>
