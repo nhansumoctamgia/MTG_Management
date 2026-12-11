@@ -909,10 +909,6 @@ function initIncomePage() {
       showMsg('Vui lòng nhập mức chuyển lớn hơn 0.', 'error');
       return;
     }
-    if (!el.projectName.value) {
-      showMsg('Vui lòng chọn công trình.', 'error');
-      return;
-    }
 
     el.submitBtn.disabled = true;
     el.submitBtn.textContent = 'Đang lưu...';
