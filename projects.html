@@ -140,7 +140,8 @@
       border: 1px dashed var(--border); border-radius: 10px; font-size: 14px;
     }
     .hidden { display: none; }
-        .filter-input-wrap {
+
+    .filter-input-wrap {
       position: relative; display: flex; align-items: center;
     }
     .filter-input-wrap .filter-control {
@@ -156,7 +157,8 @@
     .clear-input-btn:hover {
       background: #d1d5db; color: #111827;
     }
-        .col-actions { white-space: nowrap; text-align: right; }
+
+    .col-actions { white-space: nowrap; text-align: right; }
     .row-actions {
       display: inline-flex; align-items: center; gap: 6px;
     }
@@ -174,7 +176,8 @@
     .icon-btn.delete:hover:not(:disabled) {
       border-color: var(--danger); color: var(--danger); background: #fef2f2;
     }
-        /* Popup Edit Modal */
+
+    /* Popup Edit Modal */
     .modal-backdrop {
       position: fixed; inset: 0; background: rgba(15, 23, 42, 0.48);
       display: flex; align-items: center; justify-content: center;
@@ -196,6 +199,7 @@
       cursor: pointer; color: var(--muted); padding: 2px 6px;
     }
     .form-field { margin-bottom: 12px; }
+    .form-field.hidden { display: none; }
     .form-field label {
       display: block; font-size: 12.5px; font-weight: 600;
       margin-bottom: 5px; color: #374151;
@@ -241,11 +245,11 @@
         <button type="button" class="filter-chip" data-mode="customer">Theo khách hàng</button>
       </div>
       <div class="filter-grid">
-            <select id="filterStatus" class="filter-control" aria-label="Lọc theo trạng thái">
-            <option value="Đang triển khai" selected>Đang triển khai</option>
-            <option value="Đã bàn giao">Đã bàn giao</option>
-            <option value="Đã hủy">Đã hủy</option>
-            </select>
+        <select id="filterStatus" class="filter-control" aria-label="Lọc theo trạng thái">
+          <option value="Đang triển khai" selected>Đang triển khai</option>
+          <option value="Đã bàn giao">Đã bàn giao</option>
+          <option value="Đã hủy">Đã hủy</option>
+        </select>
         <div class="filter-input-wrap">
           <input
             type="text"
@@ -289,6 +293,100 @@
 
     <div id="emptyProjectState" class="empty-state hidden">
       Không tìm thấy công trình nào phù hợp.
+    </div>
+  </div>
+
+  <!-- Dialog cập nhật công trình -->
+  <div id="editProjectModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="editModalTitle">Cập nhật công trình</h2>
+        <button type="button" id="closeEditModalBtn" class="modal-close" aria-label="Đóng">×</button>
+      </div>
+
+      <form id="editProjectForm">
+        <input type="hidden" id="editProjectId" />
+        <input type="hidden" id="editRowNumber" />
+
+        <div class="form-field">
+          <label for="editProjectName">Tên công trình</label>
+          <input
+            type="text"
+            id="editProjectName"
+            required
+            placeholder="Nhập tên công trình..."
+          />
+        </div>
+
+        <div class="form-field">
+          <label for="editProjectStatus">Trạng thái công trình</label>
+          <select id="editProjectStatus">
+            <option value="Đang tư vấn">Đang tư vấn</option>
+            <option value="Đang thiết kế">Đang thiết kế</option>
+            <option value="Đang dựng CNC">Đang dựng CNC</option>
+            <option value="Đang đặt ván">Đang đặt ván</option>
+            <option value="Chờ sản xuất">Chờ sản xuất</option>
+            <option value="Đang sản xuất">Đang sản xuất</option>
+            <option value="Chờ lắp đặt">Chờ lắp đặt</option>
+            <option value="Đang lắp đặt">Đang lắp đặt</option>
+            <option value="Đã bàn giao">Đã bàn giao</option>
+            <option value="Đã hủy">Đã hủy</option>
+          </select>
+        </div>
+
+        <div id="handoverDateField" class="form-field hidden">
+          <label for="editHandoverDate">Ngày bàn giao</label>
+          <input type="date" id="editHandoverDate" />
+        </div>
+
+        <div id="cancelReasonField" class="form-field hidden">
+          <label for="editCancelReason">Lý do hủy</label>
+          <input
+            type="text"
+            id="editCancelReason"
+            placeholder="Nhập lý do hủy công trình..."
+          />
+        </div>
+
+        <div class="form-field">
+          <label for="editCustomerName">Tên khách hàng</label>
+          <select id="editCustomerName" class="filter-control">
+            <option value="">-- Chọn khách hàng --</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label for="editProjectAddress">Địa chỉ</label>
+          <input
+            type="text"
+            id="editProjectAddress"
+            placeholder="Nhập địa chỉ công trình..."
+          />
+        </div>
+
+        <div class="form-field">
+          <label for="editMapsLink">Link maps</label>
+          <input
+            type="url"
+            id="editMapsLink"
+            placeholder="https://maps.google.com/..."
+          />
+        </div>
+
+        <div class="form-field">
+          <label for="editQuoteLink">Link báo giá</label>
+          <input
+            type="url"
+            id="editQuoteLink"
+            placeholder="https://..."
+          />
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="cancelEditBtn" class="btn-secondary">Hủy</button>
+          <button type="submit" id="saveEditBtn" class="btn-primary">Lưu thay đổi</button>
+        </div>
+      </form>
     </div>
   </div>
 

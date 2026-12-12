@@ -1428,15 +1428,32 @@ function initAccountDetailPage() {
   el.backBtn?.addEventListener('click', () => navigateBack('finance.html'));
   attachCurrencyInput(el.editTxAmount);
 
-  function openEditModal(row) {
-    editingRow = row;
-    if (!el.editModal) return;
-    el.editTxDate.value = String(row.date || '').slice(0, 10) || getTodayISO();
-    el.editTxRecipient.value = row.recipient || '';
-    const amt = Number(row.amount) || 0;
-    el.editTxAmount.value = amt > 0 ? amt.toLocaleString('vi-VN') : '';
-    el.editTxContent.value = row.content || '';
-    el.editModal.classList.remove('hidden');
+  function openEditModal(projectId, rowNumber) {
+    const item = projectsData.find(
+      (p) =>
+        (projectId && String(p.project_id) === String(projectId)) ||
+        (rowNumber && Number(p.row_number) === Number(rowNumber))
+    );
+    if (!item || !el.modal) return;
+
+    el.editId.value = item.project_id || '';
+    el.editRowNumber.value = item.row_number || '';
+    el.editName.value = item.project_name || '';
+
+    setEditProjectStatusValue(item.status);
+
+    populateEditCustomerDropdown(item.customer_name || '');
+    el.editAddress.value = item.address || '';
+    el.editMaps.value = item.maps_link || '';
+    el.editQuote.value = item.quote_link || '';
+
+    const existingHandover = String(item.handover_date || '').slice(0, 10);
+    el.editHandoverDate.value =
+      existingHandover || (el.editStatus.value === 'Đã bàn giao' ? getTodayISO() : '');
+    el.editCancelReason.value = item.cancel_reason || '';
+
+    syncStatusConditionalFields(existingHandover);
+    el.modal.classList.remove('hidden');
   }
 
   function closeEditModal() {
@@ -2158,38 +2175,124 @@ function initProjectsPage() {
   let customersData = [];
   let isSubmitting = false;
 
-      const el = {
-        alert: getEl('pageAlert'),
-        tableWrap: getEl('projectTableWrap'),
-        tbody: getEl('projectTableBody'),
-        empty: getEl('emptyProjectState'),
-        countText: getEl('projectCountText'),
-        refreshBtn: getEl('refreshBtn'),
-        filterStatus: getEl('filterStatus'),
-        filterCustomer: getEl('filterCustomer'),
-        clearCustomerBtn: getEl('clearCustomerFilterBtn'),
-        filterCustomerSuggestions: getEl('filterCustomerSuggestions'),
-        editCustomerSuggestions: getEl('editCustomerSuggestions'),
-        quickTabs: document.querySelectorAll('#quickFilterTabs .filter-chip'),
-        modal: getEl('editProjectModal'),
-        form: getEl('editProjectForm'),
-        editId: getEl('editProjectId'),
-        editRowNumber: getEl('editRowNumber'),
-        editCustomer: getEl('editCustomerName'),
-        editName: getEl('editProjectName'),
-        editStatus: getEl('editProjectStatus'),
-        editAddress: getEl('editProjectAddress'),
-        editMaps: getEl('editMapsLink'),
-        editQuote: getEl('editQuoteLink'),
-        saveEditBtn: getEl('saveEditBtn'),
-        closeModalBtn: getEl('closeEditModalBtn'),
-        cancelEditBtn: getEl('cancelEditBtn')
-      };
+  const el = {
+    alert: getEl('pageAlert'),
+    tableWrap: getEl('projectTableWrap'),
+    tbody: getEl('projectTableBody'),
+    empty: getEl('emptyProjectState'),
+    countText: getEl('projectCountText'),
+    refreshBtn: getEl('refreshBtn'),
+    filterStatus: getEl('filterStatus'),
+    filterCustomer: getEl('filterCustomer'),
+    clearCustomerBtn: getEl('clearCustomerFilterBtn'),
+    filterCustomerSuggestions: getEl('filterCustomerSuggestions'),
+    quickTabs: document.querySelectorAll('#quickFilterTabs .filter-chip'),
+    modal: getEl('editProjectModal'),
+    form: getEl('editProjectForm'),
+    editId: getEl('editProjectId'),
+    editRowNumber: getEl('editRowNumber'),
+    editCustomer: getEl('editCustomerName'),
+    editName: getEl('editProjectName'),
+    editStatus: getEl('editProjectStatus'),
+    handoverDateField: getEl('handoverDateField'),
+    editHandoverDate: getEl('editHandoverDate'),
+    cancelReasonField: getEl('cancelReasonField'),
+    editCancelReason: getEl('editCancelReason'),
+    editAddress: getEl('editProjectAddress'),
+    editMaps: getEl('editMapsLink'),
+    editQuote: getEl('editQuoteLink'),
+    saveEditBtn: getEl('saveEditBtn'),
+    closeModalBtn: getEl('closeEditModalBtn'),
+    cancelEditBtn: getEl('cancelEditBtn')
+  };
+
+  function extractStatusText(rawStatus) {
+    if (rawStatus == null) return '';
+    if (typeof rawStatus === 'string' || typeof rawStatus === 'number') {
+      return String(rawStatus).trim();
+    }
+    if (typeof rawStatus === 'object') {
+      const candidate =
+        rawStatus.name ??
+        rawStatus.label ??
+        rawStatus.value ??
+        rawStatus.status ??
+        rawStatus.text ??
+        '';
+      if (typeof candidate === 'string' || typeof candidate === 'number') {
+        return String(candidate).trim();
+      }
+      const firstString = Object.values(rawStatus).find(
+        (v) => typeof v === 'string' && v.trim()
+      );
+      return firstString ? firstString.trim() : '';
+    }
+    return '';
+  }
 
   function syncClearCustomerButton() {
     if (!el.clearCustomerBtn || !el.filterCustomer) return;
     const hasText = Boolean(el.filterCustomer.value.trim());
     el.clearCustomerBtn.classList.toggle('hidden', !hasText);
+  }
+
+  function syncStatusConditionalFields(defaultHandoverDate = '') {
+    const statusVal = (el.editStatus?.value || '').trim();
+    const isHandover = statusVal === 'Đã bàn giao';
+    const isCancelled = statusVal === 'Đã hủy';
+
+    el.handoverDateField?.classList.toggle('hidden', !isHandover);
+    if (el.editHandoverDate) {
+      el.editHandoverDate.required = isHandover;
+      if (isHandover && !el.editHandoverDate.value) {
+        const cleanDate = String(defaultHandoverDate || '').slice(0, 10);
+        el.editHandoverDate.value = cleanDate || getTodayISO();
+      }
+    }
+
+    el.cancelReasonField?.classList.toggle('hidden', !isCancelled);
+    if (el.editCancelReason) {
+      el.editCancelReason.required = isCancelled;
+    }
+  }
+
+  function setEditProjectStatusValue(item) {
+    if (!el.editStatus) return;
+
+    const rawCandidate =
+      item?.status ??
+      item?.project_status ??
+      item?.trang_thai ??
+      item?.['Trạng thái'] ??
+      item?.['TrangThai'] ??
+      '';
+
+    const cleaned = extractStatusText(rawCandidate);
+    if (!cleaned) {
+      el.editStatus.selectedIndex = 0;
+      return;
+    }
+
+    const normalizedTarget = cleaned.replace(/\s+/g, ' ').toLowerCase();
+    const matchedOpt = Array.from(el.editStatus.options).find(
+      (opt) => opt.value.replace(/\s+/g, ' ').toLowerCase() === normalizedTarget
+    );
+
+    if (matchedOpt) {
+      el.editStatus.value = matchedOpt.value;
+      return;
+    }
+
+    const existingCustom = Array.from(el.editStatus.options).find(
+      (opt) => opt.value === cleaned
+    );
+    if (!existingCustom) {
+      const opt = document.createElement('option');
+      opt.value = cleaned;
+      opt.textContent = cleaned;
+      el.editStatus.appendChild(opt);
+    }
+    el.editStatus.value = cleaned;
   }
 
   function showAlert(type, message) {
@@ -2205,55 +2308,91 @@ function initProjectsPage() {
   }
 
   function getStatusClass(status) {
-    switch (status) {
-      case 'Đang thi công': return 'status-active';
-      case 'Hoàn thành': return 'status-done';
-      case 'Tạm dừng':
-      case 'Hủy': return 'status-cancel';
-      default: return 'status-pending';
+    const label = extractStatusText(status);
+    switch (label) {
+      case 'Đã bàn giao': return 'status-done';
+      case 'Đã hủy': return 'status-cancel';
+      case 'Đang tư vấn':
+      case 'Chờ sản xuất':
+      case 'Chờ lắp đặt': return 'status-pending';
+      default: return 'status-active';
     }
   }
 
-  function refreshCustomerDatalists() {
+  function getSortedCustomerNames() {
     const nameSet = new Set();
     customersData.forEach((c) => {
-      const name = typeof c === 'string' ? c : c.name;
-      if (name && name.trim()) nameSet.add(name.trim());
+      const name = typeof c === 'string' ? c : c?.name;
+      if (name && String(name).trim()) nameSet.add(String(name).trim());
     });
     projectsData.forEach((p) => {
       if (p.customer_name && p.customer_name.trim()) nameSet.add(p.customer_name.trim());
     });
+    return Array.from(nameSet).sort((a, b) => a.localeCompare(b, 'vi'));
+  }
 
-    const optionsHtml = Array.from(nameSet)
+  function populateEditCustomerDropdown(selectedCustomer = '') {
+    if (!el.editCustomer) return;
+    const names = getSortedCustomerNames();
+    const cleanSelected = String(selectedCustomer || '').trim();
+    if (cleanSelected && !names.includes(cleanSelected)) {
+      names.unshift(cleanSelected);
+    }
+
+    el.editCustomer.innerHTML =
+      '<option value="">-- Chọn khách hàng --</option>' +
+      names.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');
+
+    el.editCustomer.value = cleanSelected;
+  }
+
+  function refreshCustomerDatalists() {
+    const names = getSortedCustomerNames();
+    const optionsHtml = names
       .map((c) => `<option value="${escapeHtml(c)}"></option>`)
       .join('');
 
-    if (el.filterCustomerSuggestions) el.filterCustomerSuggestions.innerHTML = optionsHtml;
-    if (el.editCustomerSuggestions) el.editCustomerSuggestions.innerHTML = optionsHtml;
-
+    if (el.filterCustomerSuggestions) {
+      el.filterCustomerSuggestions.innerHTML = optionsHtml;
+    }
+    populateEditCustomerDropdown(el.editCustomer?.value || '');
   }
 
-    function openEditModal(projectId, rowNumber) {
+  function openEditModal(projectId, rowNumber) {
     const item = projectsData.find(
-      (p) => (projectId && p.project_id === projectId) || (rowNumber && p.row_number === rowNumber)
+      (p) =>
+        (projectId && String(p.project_id) === String(projectId)) ||
+        (rowNumber && Number(p.row_number) === Number(rowNumber))
     );
     if (!item || !el.modal) return;
 
     el.editId.value = item.project_id || '';
     el.editRowNumber.value = item.row_number || '';
-    el.editCustomer.value = item.customer_name || '';
     el.editName.value = item.project_name || '';
-    el.editStatus.value = item.status || 'Đang báo giá';
+
+    setEditProjectStatusValue(item);
+
+    populateEditCustomerDropdown(item.customer_name || '');
     el.editAddress.value = item.address || '';
     el.editMaps.value = item.maps_link || '';
     el.editQuote.value = item.quote_link || '';
 
+    const existingHandover = String(item.handover_date || '').slice(0, 10);
+    el.editHandoverDate.value =
+      existingHandover || (el.editStatus.value === 'Đã bàn giao' ? getTodayISO() : '');
+    el.editCancelReason.value = item.cancel_reason || '';
+
+    syncStatusConditionalFields(existingHandover);
     el.modal.classList.remove('hidden');
   }
 
   function closeEditModal() {
     el.modal?.classList.add('hidden');
   }
+
+  el.editStatus?.addEventListener('change', () => {
+    syncStatusConditionalFields();
+  });
 
   el.closeModalBtn?.addEventListener('click', closeEditModal);
   el.cancelEditBtn?.addEventListener('click', closeEditModal);
@@ -2264,6 +2403,20 @@ function initProjectsPage() {
   el.form?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
+
+    const projectName = el.editName.value.trim();
+    const statusVal = el.editStatus.value;
+    const handoverDate = statusVal === 'Đã bàn giao' ? (el.editHandoverDate.value || getTodayISO()) : '';
+    const cancelReason = statusVal === 'Đã hủy' ? el.editCancelReason.value.trim() : '';
+
+    if (!projectName) {
+      showAlert('error', 'Vui lòng nhập tên công trình.');
+      return;
+    }
+    if (statusVal === 'Đã hủy' && !cancelReason) {
+      showAlert('error', 'Vui lòng nhập lý do hủy công trình.');
+      return;
+    }
 
     isSubmitting = true;
     renderProjects();
@@ -2277,9 +2430,11 @@ function initProjectsPage() {
       action: 'updateProject',
       project_id: el.editId.value.trim(),
       row_number: Number(el.editRowNumber.value) || 0,
+      project_name: projectName,
+      status: statusVal,
+      handover_date: handoverDate,
+      cancel_reason: cancelReason,
       customer_name: el.editCustomer.value.trim(),
-      project_name: el.editName.value.trim(),
-      status: el.editStatus.value,
       address: el.editAddress.value.trim(),
       maps_link: el.editMaps.value.trim(),
       quote_link: el.editQuote.value.trim()
@@ -2335,8 +2490,9 @@ function initProjectsPage() {
     el.tableWrap?.classList.remove('hidden');
     if (!el.tbody) return;
 
-        el.tbody.innerHTML = filtered
+    el.tbody.innerHTML = filtered
       .map((item) => {
+        const statusLabel = extractStatusText(item.status) || 'Đang tư vấn';
         const quoteCell = item.quote_link
           ? `<a href="${escapeHtml(item.quote_link)}" target="_blank" rel="noopener noreferrer" class="quote-link">Xem báo giá ↗</a>`
           : `<span class="no-link">Chưa có</span>`;
@@ -2344,7 +2500,7 @@ function initProjectsPage() {
         return `
           <tr>
             <td class="col-name">${escapeHtml(item.project_name)}</td>
-            <td class="col-status"><span class="status-badge ${getStatusClass(item.status)}">${escapeHtml(item.status)}</span></td>
+            <td class="col-status"><span class="status-badge ${getStatusClass(statusLabel)}">${escapeHtml(statusLabel)}</span></td>
             <td class="col-value">${formatVND(item.total_value)}</td>
             <td class="col-quote">${quoteCell}</td>
             <td class="col-actions">
@@ -2377,9 +2533,7 @@ function initProjectsPage() {
     el.tbody.querySelectorAll('.icon-btn.edit').forEach((btn) => {
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        if (typeof openEditModal === 'function') {
-          openEditModal(btn.dataset.id, Number(btn.dataset.row) || 0);
-        }
+        openEditModal(btn.dataset.id, Number(btn.dataset.row) || 0);
       });
     });
 
@@ -2389,18 +2543,6 @@ function initProjectsPage() {
         deleteProject(btn.dataset.id, Number(btn.dataset.row) || 0);
       });
     });
-      el.filterStatus?.addEventListener('change', renderProjects);
-      el.filterCustomer?.addEventListener('input', () => {
-        syncClearCustomerButton();
-        renderProjects();
-      });
-      el.clearCustomerBtn?.addEventListener('click', () => {
-        if (!el.filterCustomer) return;
-        el.filterCustomer.value = '';
-        syncClearCustomerButton();
-        renderProjects();
-        el.filterCustomer.focus();
-      });
   }
 
   function normalizeProjectItems(rawList) {
@@ -2414,8 +2556,12 @@ function initProjectsPage() {
             project_id: `PRJ_${idx + 1}`,
             row_number: idx + 2,
             project_name: name,
-            status: 'Đang thi công',
+            status: 'Đang lắp đặt',
+            handover_date: '',
+            cancel_reason: '',
             customer_name: '',
+            address: '',
+            maps_link: '',
             quote_link: '',
             total_value: 0
           };
@@ -2423,14 +2569,27 @@ function initProjectsPage() {
         if (!item || typeof item !== 'object') return null;
         const projectName = String(item.project_name || item.name || '').trim();
         if (!projectName) return null;
+
+        const rawStatus =
+          item.status ?? item.project_status ?? item.trang_thai ?? item['TrangThai'] ?? '';
+        const cleanStatus = extractStatusText(rawStatus) || 'Đang tư vấn';
+
         return {
           project_id: String(item.project_id || item.id || '').trim(),
           row_number: Number(item.row_number) || idx + 2,
           project_name: projectName,
-          status: String(item.status || 'Đang báo giá').trim(),
+          status: cleanStatus,
+          handover_date: String(
+            item.handover_date || item.ngaybangiao || item['NgayBanGiao'] || ''
+          ).trim(),
+          cancel_reason: String(
+            item.cancel_reason || item.lydohuy || item['LyDoHuy'] || ''
+          ).trim(),
           customer_name: String(
             item.customer_name || item.khachhang || item['KhachHang'] || ''
           ).trim(),
+          address: String(item.address || item.diachi || item['DiaChi'] || '').trim(),
+          maps_link: String(item.maps_link || item.maplink || item['MapLink'] || '').trim(),
           quote_link: String(item.quote_link || item.quotelink || item['QuoteLink'] || '').trim(),
           total_value: Number(item.total_value ?? item.tonggiatri ?? item['TongGiaTri'] ?? 0) || 0
         };
@@ -2483,10 +2642,12 @@ function initProjectsPage() {
     }
   }
 
-    async function deleteProject(projectId, rowNumber) {
+  async function deleteProject(projectId, rowNumber) {
     if (isSubmitting) return;
     const item = projectsData.find(
-      (p) => (projectId && p.project_id === projectId) || (rowNumber && p.row_number === rowNumber)
+      (p) =>
+        (projectId && String(p.project_id) === String(projectId)) ||
+        (rowNumber && Number(p.row_number) === Number(rowNumber))
     );
     if (!item) return;
 
@@ -2522,8 +2683,38 @@ function initProjectsPage() {
     }
   }
 
+  function normalizeStatusText(val) {
+    return extractStatusText(val).toLowerCase();
+  }
+
+  function matchProjectStatus(itemStatus, selectedStatus) {
+    const st = normalizeStatusText(itemStatus);
+    if (!selectedStatus) return true;
+
+    if (selectedStatus === 'Đang triển khai') {
+      return st !== 'đã bàn giao' && st !== 'đã hủy';
+    }
+    if (selectedStatus === 'Đã bàn giao') {
+      return st === 'đã bàn giao';
+    }
+    if (selectedStatus === 'Đã hủy') {
+      return st === 'đã hủy';
+    }
+    return st === normalizeStatusText(selectedStatus);
+  }
+
   el.filterStatus?.addEventListener('change', renderProjects);
-  el.filterCustomer?.addEventListener('input', renderProjects);
+  el.filterCustomer?.addEventListener('input', () => {
+    syncClearCustomerButton();
+    renderProjects();
+  });
+  el.clearCustomerBtn?.addEventListener('click', () => {
+    if (!el.filterCustomer) return;
+    el.filterCustomer.value = '';
+    syncClearCustomerButton();
+    renderProjects();
+    el.filterCustomer.focus();
+  });
   el.refreshBtn?.addEventListener('click', loadProjectsFromApi);
 
   el.quickTabs.forEach((tab) => {
@@ -2531,7 +2722,7 @@ function initProjectsPage() {
       el.quickTabs.forEach((t) => t.classList.remove('active'));
       tab.classList.add('active');
       const mode = tab.dataset.mode;
-            if (mode === 'all') {
+      if (mode === 'all') {
         if (el.filterStatus) el.filterStatus.value = 'Đang triển khai';
         if (el.filterCustomer) el.filterCustomer.value = '';
         syncClearCustomerButton();
@@ -2544,25 +2735,6 @@ function initProjectsPage() {
     });
   });
 
-    function normalizeStatusText(val) {
-      return String(val || '').trim().toLowerCase();
-    }
-
-    function matchProjectStatus(itemStatus, selectedStatus) {
-      const st = normalizeStatusText(itemStatus);
-      if (!selectedStatus) return true;
-
-      if (selectedStatus === 'Đang triển khai') {
-        return st !== 'đã bàn giao' && st !== 'đã hủy';
-      }
-      if (selectedStatus === 'Đã bàn giao') {
-        return st === 'đã bàn giao';
-      }
-      if (selectedStatus === 'Đã hủy') {
-        return st === 'đã hủy';
-      }
-      return normalizeStatusText(itemStatus) === normalizeStatusText(selectedStatus);
-    }
   loadProjectsFromApi();
 }
 
@@ -2658,8 +2830,15 @@ function initProjectAddPage() {
   const statusMsg = getEl('formStatusMsg');
   const customerInput = getEl('customerName');
   const customerSuggestList = getEl('customerSuggestList');
+  const projectNameInput = getEl('projectName');
+  const projectStatusSelect = getEl('projectStatus');
+  const handoverDateGroup = getEl('addHandoverDateGroup');
+  const handoverDateInput = getEl('handoverDate');
+  const cancelReasonGroup = getEl('addCancelReasonGroup');
+  const cancelReasonInput = getEl('cancelReason');
   const mapsInput = getEl('mapsLink');
   const addressInput = getEl('projectAddress');
+  const quoteInput = getEl('quoteLink');
   const openMapsBtn = getEl('openMapsBtn');
   const submitBtn = getEl('submitBtn');
 
@@ -2669,6 +2848,25 @@ function initProjectAddPage() {
     if (!statusMsg) return;
     statusMsg.className = `status-msg ${type}`;
     statusMsg.textContent = text;
+  }
+
+  function syncStatusFields() {
+    const statusVal = (projectStatusSelect?.value || 'Đang tư vấn').trim();
+    const isHandover = statusVal === 'Đã bàn giao';
+    const isCancelled = statusVal === 'Đã hủy';
+
+    handoverDateGroup?.classList.toggle('hidden', !isHandover);
+    if (handoverDateInput) {
+      handoverDateInput.required = isHandover;
+      if (isHandover && !handoverDateInput.value) {
+        handoverDateInput.value = getTodayISO();
+      }
+    }
+
+    cancelReasonGroup?.classList.toggle('hidden', !isCancelled);
+    if (cancelReasonInput) {
+      cancelReasonInput.required = isCancelled;
+    }
   }
 
   function renderCustomerSuggestions(customers) {
@@ -2685,7 +2883,7 @@ function initProjectAddPage() {
     });
   }
 
-    async function loadCustomerSuggestions() {
+  async function loadCustomerSuggestions() {
     try {
       const url = `${API_URL}?action=getProjectsInitData&_t=${Date.now()}`;
       const res = await fetch(url, { cache: 'no-store' });
@@ -2721,6 +2919,8 @@ function initProjectAddPage() {
     }
   });
 
+  projectStatusSelect?.addEventListener('change', syncStatusFields);
+
   openMapsBtn?.addEventListener('click', () => {
     const link = mapsInput?.value.trim() || '';
     if (link) {
@@ -2736,6 +2936,22 @@ function initProjectAddPage() {
 
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
+
+    const customerName = customerInput?.value.trim() || '';
+    const projectName = projectNameInput?.value.trim() || '';
+    const statusVal = (projectStatusSelect?.value || 'Đang tư vấn').trim();
+    const handoverDate = statusVal === 'Đã bàn giao' ? (handoverDateInput?.value || getTodayISO()) : '';
+    const cancelReason = statusVal === 'Đã hủy' ? (cancelReasonInput?.value.trim() || '') : '';
+
+    if (!customerName || !projectName) {
+      showStatus('error', 'Vui lòng nhập đầy đủ Tên khách hàng và Tên công trình.');
+      return;
+    }
+    if (statusVal === 'Đã hủy' && !cancelReason) {
+      showStatus('error', 'Vui lòng nhập Lý do hủy công trình.');
+      return;
+    }
+
     if (submitBtn) {
       submitBtn.disabled = true;
       submitBtn.textContent = 'Đang lưu...';
@@ -2744,12 +2960,14 @@ function initProjectAddPage() {
 
     const payload = {
       action: 'insertProject',
-      customer_name: customerInput?.value.trim() || '',
-      project_name: getEl('projectName')?.value.trim() || '',
+      customer_name: customerName,
+      project_name: projectName,
+      status: statusVal,
+      handover_date: handoverDate,
+      cancel_reason: cancelReason,
       address: addressInput?.value.trim() || '',
       maps_link: mapsInput?.value.trim() || '',
-      quote_link: getEl('quoteLink')?.value.trim() || '',
-      status: 'Đang báo giá',
+      quote_link: quoteInput?.value.trim() || '',
       created_by: getCurrentUserName()
     };
 
@@ -2774,6 +2992,8 @@ function initProjectAddPage() {
     }
   });
 
+  if (handoverDateInput) handoverDateInput.value = getTodayISO();
+  syncStatusFields();
   loadCustomerSuggestions();
 }
 

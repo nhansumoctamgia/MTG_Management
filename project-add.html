@@ -3,33 +3,30 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Danh sách công trình</title>
+  <title>Thêm công trình</title>
   <meta name="theme-color" content="#1a73e8" />
   <style>
     :root {
       --bg: #f4f6f9;
       --card: #ffffff;
       --primary: #1a73e8;
-      --success: #059669;
-      --warning: #d97706;
-      --danger: #dc2626;
+      --primary-hover: #1557b0;
       --text: #1f2937;
       --muted: #6b7280;
       --border: #e5e7eb;
+      --input-border: #d1d5db;
     }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
     .container {
-      max-width: 560px; margin: 0 auto; background: var(--card);
+      max-width: 600px; margin: 0 auto; background: var(--card);
       border-radius: 12px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.06);
     }
 
-    /* Header */
     .header-bar {
-      display: flex; align-items: center; justify-content: space-between;
-      margin-bottom: 16px; gap: 10px;
+      display: flex; align-items: center; gap: 10px;
+      margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
     }
-    .header-left { display: flex; align-items: center; gap: 10px; }
     .back-btn {
       width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--border);
       background: #f8fafc; color: var(--text); font-size: 16px; font-weight: 700;
@@ -39,280 +36,159 @@
     .back-btn:hover { background: #eff6ff; border-color: var(--primary); color: var(--primary); }
     h1 { margin: 0; font-size: 19px; }
 
-    .btn-add {
-      padding: 9px 14px; border-radius: 8px; border: none;
-      background: var(--primary); color: #fff; font-size: 13.5px; font-weight: 600;
-      cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
-      white-space: nowrap;
-    }
-    .btn-add:hover { background: #1557b0; }
-
-    /* Banner thông báo */
-    .alert-box {
+    .status-msg {
       padding: 10px 12px; border-radius: 8px; font-size: 13.5px;
       margin-bottom: 14px; display: none;
     }
-    .alert-box.success { display: block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
-    .alert-box.error { display: block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+    .status-msg.success { display: block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+    .status-msg.error { display: block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
 
-    /* Filter Box */
-    .filter-box {
-      background: #f8fafc; border: 1px solid var(--border);
-      border-radius: 10px; padding: 12px; margin-bottom: 16px;
+    .form-group { margin-bottom: 14px; }
+    .form-group.hidden { display: none; }
+    label {
+      display: block; font-size: 13px; font-weight: 600;
+      margin-bottom: 6px; color: #374151;
     }
-    .filter-tabs {
-      display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap;
-    }
-    .filter-chip {
-      padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border);
-      background: #fff; color: var(--muted); font-size: 12.5px; font-weight: 600;
-      cursor: pointer; transition: all 0.15s ease;
-    }
-    .filter-chip.active {
-      background: var(--primary); color: #fff; border-color: var(--primary);
-    }
-    .filter-grid {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
-    }
-    @media (max-width: 440px) {
-      .filter-grid { grid-template-columns: 1fr; }
-    }
-    .filter-control {
-      width: 100%; padding: 8px 10px; border: 1px solid #d1d5db;
-      border-radius: 8px; font-size: 13.5px; background: #fff; color: var(--text);
-    }
-    .filter-control:focus { outline: none; border-color: var(--primary); }
+    .req { color: #dc2626; }
 
-    /* Summary count */
-    .list-meta {
-      display: flex; justify-content: space-between; align-items: center;
-      font-size: 12.5px; color: var(--muted); margin-bottom: 10px;
-    }
-    .btn-refresh {
-      border: none; background: transparent; color: var(--primary);
-      font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 2px 6px;
-    }
-    .btn-refresh:hover { text-decoration: underline; }
-
-    /* Project Card List */
-    .project-list { display: flex; flex-direction: column; gap: 12px; }
-    .project-card {
-      border: 1px solid var(--border); border-radius: 10px;
-      padding: 14px; background: #fff; transition: border-color 0.15s ease;
-    }
-    .project-card:hover { border-color: #93c5fd; }
-
-    .card-top {
-      display: flex; align-items: flex-start; justify-content: space-between;
-      gap: 10px; margin-bottom: 8px;
-    }
-    .project-title {
-      margin: 0; font-size: 15.5px; font-weight: 700; color: var(--text); line-height: 1.35;
-    }
-    .customer-sub {
-      font-size: 12.5px; color: var(--muted); margin-top: 2px;
-    }
-
-    /* Status Badges */
-    .status-badge {
-      padding: 4px 9px; border-radius: 999px; font-size: 11.5px;
-      font-weight: 700; white-space: nowrap; flex-shrink: 0;
-    }
-    .status-pending { background: #fffbeb; color: var(--warning); }
-    .status-active { background: #eff6ff; color: var(--primary); }
-    .status-done { background: #ecfdf5; color: var(--success); }
-    .status-cancel { background: #fef2f2; color: var(--danger); }
-
-    .card-info {
-      display: flex; flex-direction: column; gap: 6px;
-      padding: 10px 0; border-top: 1px dashed var(--border); border-bottom: 1px dashed var(--border);
-      font-size: 13.5px;
-    }
-    .info-row {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    }
-    .info-label { color: var(--muted); }
-    .info-val { font-weight: 600; color: var(--text); text-align: right; }
-    .info-val.money { color: var(--success); font-weight: 700; font-size: 14.5px; }
-    .quote-link {
-      color: var(--primary); text-decoration: none; font-weight: 600;
-      display: inline-flex; align-items: center; gap: 4px;
-    }
-    .quote-link:hover { text-decoration: underline; }
-    .no-link { color: var(--muted); font-style: italic; font-weight: 400; }
-
-    .card-actions {
-      display: flex; align-items: center; justify-content: flex-end;
-      gap: 8px; margin-top: 10px;
-    }
-    .action-btn {
-      padding: 6px 12px; border-radius: 7px; border: 1px solid var(--border);
-      background: #f8fafc; color: var(--text); font-size: 12.5px; font-weight: 600;
-      cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
-    }
-    .action-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-    .action-btn.edit:hover:not(:disabled) {
-      border-color: var(--primary); color: var(--primary); background: #eff6ff;
-    }
-    .action-btn.delete:hover:not(:disabled) {
-      border-color: var(--danger); color: var(--danger); background: #fef2f2;
-    }
-
-    .empty-state {
-      text-align: center; padding: 28px 16px; color: var(--muted);
-      border: 1px dashed var(--border); border-radius: 10px; font-size: 14px;
-    }
-
-    /* Popup Edit Modal */
-    .modal-backdrop {
-      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.48);
-      display: flex; align-items: center; justify-content: center;
-      padding: 16px; z-index: 1000;
-    }
-    .modal-backdrop.hidden { display: none; }
-    .modal-card {
-      width: 100%; max-width: 460px; max-height: 90vh; overflow-y: auto;
-      background: #fff; border-radius: 12px; padding: 18px;
-      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.2);
-    }
-    .modal-header {
-      display: flex; align-items: center; justify-content: space-between;
-      margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
-    }
-    .modal-header h2 { margin: 0; font-size: 17px; }
-    .modal-close {
-      border: none; background: transparent; font-size: 22px; line-height: 1;
-      cursor: pointer; color: var(--muted); padding: 2px 6px;
-    }
-    .form-field { margin-bottom: 12px; }
-    .form-field label {
-      display: block; font-size: 12.5px; font-weight: 600;
-      margin-bottom: 5px; color: #374151;
-    }
-    .form-field input, .form-field select {
-      width: 100%; padding: 9px 10px; border: 1px solid #d1d5db;
+    .form-control {
+      width: 100%; padding: 9px 11px; border: 1px solid var(--input-border);
       border-radius: 8px; font-size: 14px; background: #fff; color: var(--text);
     }
-    .form-field input:focus, .form-field select:focus {
-      outline: none; border-color: var(--primary);
+    .form-control:focus { outline: none; border-color: var(--primary); }
+
+    .input-with-btn {
+      display: flex; gap: 8px; align-items: stretch;
     }
-    .modal-actions {
-      display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;
+    .input-with-btn .form-control { flex: 1; }
+    .btn-outline {
+      padding: 0 12px; border-radius: 8px; border: 1px solid var(--input-border);
+      background: #f8fafc; color: var(--text); font-size: 13px; font-weight: 600;
+      cursor: pointer; white-space: nowrap;
     }
-    .btn-secondary {
-      padding: 9px 14px; border-radius: 8px; border: 1px solid #d1d5db;
-      background: #f3f4f6; color: var(--text); font-weight: 600; cursor: pointer;
+    .btn-outline:hover { border-color: var(--primary); color: var(--primary); background: #eff6ff; }
+
+    .form-actions {
+      display: flex; justify-content: flex-end; gap: 10px;
+      margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border);
     }
-    .btn-primary {
-      padding: 9px 14px; border-radius: 8px; border: none;
-      background: var(--primary); color: #fff; font-weight: 600; cursor: pointer;
+    .btn-cancel {
+      padding: 10px 16px; border-radius: 8px; border: 1px solid var(--input-border);
+      background: #f3f4f6; color: var(--text); font-size: 14px; font-weight: 600;
+      text-decoration: none; display: inline-flex; align-items: center;
     }
-    .btn-primary:hover:not(:disabled) { background: #1557b0; }
-    .btn-primary:disabled { opacity: 0.65; cursor: not-allowed; }
+    .btn-submit {
+      padding: 10px 18px; border-radius: 8px; border: none;
+      background: var(--primary); color: #fff; font-size: 14px; font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-submit:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-submit:disabled { opacity: 0.65; cursor: not-allowed; }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="header-bar">
-      <div class="header-left">
-        <a href="index.html" class="back-btn" aria-label="Quay lại">←</a>
-        <h1>Công trình</h1>
-      </div>
-      <a href="project-add.html" class="btn-add">+ Thêm công trình</a>
+      <a href="projects.html" class="back-btn" aria-label="Quay lại danh sách công trình">←</a>
+      <h1>Thêm công trình</h1>
     </div>
 
-    <div id="pageAlert" class="alert-box"></div>
+    <div id="formStatusMsg" class="status-msg"></div>
 
-    <div class="filter-box">
-      <div class="filter-tabs" id="quickFilterTabs">
-        <button type="button" class="filter-chip active" data-mode="all">Toàn bộ</button>
-        <button type="button" class="filter-chip" data-mode="status">Theo trạng thái</button>
-        <button type="button" class="filter-chip" data-mode="customer">Theo khách hàng</button>
-      </div>
-      <div class="filter-grid">
-        <select id="filterStatus" class="filter-control" aria-label="Lọc theo trạng thái">
-          <option value="">-- Tất cả trạng thái --</option>
-          <option value="Đang báo giá">Đang báo giá</option>
-          <option value="Đang thi công">Đang thi công</option>
-          <option value="Hoàn thành">Hoàn thành</option>
-          <option value="Tạm dừng">Tạm dừng</option>
-        </select>
+    <form id="addProjectForm">
+      <div class="form-group">
+        <label for="customerName">Tên khách hàng <span class="req">*</span></label>
         <input
           type="text"
-          id="filterCustomer"
-          class="filter-control"
-          list="filterCustomerSuggestions"
-          placeholder="Lọc theo tên khách hàng..."
-          aria-label="Lọc theo tên khách hàng"
+          id="customerName"
+          class="form-control"
+          list="customerSuggestList"
+          required
+          placeholder="Đang tải gợi ý khách hàng..."
         />
-        <datalist id="filterCustomerSuggestions"></datalist>
+        <datalist id="customerSuggestList"></datalist>
       </div>
-    </div>
 
-    <div class="list-meta">
-      <span id="projectCountText">Đang tải danh sách công trình...</span>
-      <button type="button" id="refreshBtn" class="btn-refresh">↻ Làm mới</button>
-    </div>
-
-    <div id="projectList" class="project-list"></div>
-    <div id="emptyProjectState" class="empty-state" style="display: none;">
-      Không tìm thấy công trình nào phù hợp.
-    </div>
-  </div>
-
-  <div id="editProjectModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2 id="editModalTitle">Chỉnh sửa công trình</h2>
-        <button type="button" id="closeEditModalBtn" class="modal-close" aria-label="Đóng">×</button>
+      <div class="form-group">
+        <label for="projectName">Tên công trình <span class="req">*</span></label>
+        <input
+          type="text"
+          id="projectName"
+          class="form-control"
+          required
+          placeholder="Ví dụ: Căn hộ S2.05 - Ocean Park"
+        />
       </div>
-      <form id="editProjectForm">
-        <input type="hidden" id="editProjectId" />
-        <input type="hidden" id="editRowNumber" />
 
-        <div class="form-field">
-          <label for="editCustomerName">Tên khách hàng *</label>
-          <input type="text" id="editCustomerName" list="editCustomerSuggestions" required />
-          <datalist id="editCustomerSuggestions"></datalist>
-        </div>
+      <div class="form-group">
+        <label for="projectStatus">Trạng thái công trình</label>
+        <select id="projectStatus" class="form-control">
+          <option value="Đang tư vấn" selected>Đang tư vấn</option>
+          <option value="Đang thiết kế">Đang thiết kế</option>
+          <option value="Đang dựng CNC">Đang dựng CNC</option>
+          <option value="Đang đặt ván">Đang đặt ván</option>
+          <option value="Chờ sản xuất">Chờ sản xuất</option>
+          <option value="Đang sản xuất">Đang sản xuất</option>
+          <option value="Chờ lắp đặt">Chờ lắp đặt</option>
+          <option value="Đang lắp đặt">Đang lắp đặt</option>
+          <option value="Đã bàn giao">Đã bàn giao</option>
+          <option value="Đã hủy">Đã hủy</option>
+        </select>
+      </div>
 
-        <div class="form-field">
-          <label for="editProjectName">Tên công trình *</label>
-          <input type="text" id="editProjectName" required />
-        </div>
+      <div id="addHandoverDateGroup" class="form-group hidden">
+        <label for="handoverDate">Ngày bàn giao <span class="req">*</span></label>
+        <input type="date" id="handoverDate" class="form-control" />
+      </div>
 
-        <div class="form-field">
-          <label for="editProjectStatus">Trạng thái *</label>
-          <select id="editProjectStatus" required>
-            <option value="Đang báo giá">Đang báo giá</option>
-            <option value="Đang thi công">Đang thi công</option>
-            <option value="Hoàn thành">Hoàn thành</option>
-            <option value="Tạm dừng">Tạm dừng</option>
-            <option value="Hủy">Hủy</option>
-          </select>
-        </div>
+      <div id="addCancelReasonGroup" class="form-group hidden">
+        <label for="cancelReason">Lý do hủy <span class="req">*</span></label>
+        <input
+          type="text"
+          id="cancelReason"
+          class="form-control"
+          placeholder="Nhập lý do hủy công trình..."
+        />
+      </div>
 
-        <div class="form-field">
-          <label for="editProjectAddress">Địa chỉ công trình</label>
-          <input type="text" id="editProjectAddress" placeholder="Nhập địa chỉ công trình..." />
-        </div>
+      <div class="form-group">
+        <label for="projectAddress">Địa chỉ</label>
+        <input
+          type="text"
+          id="projectAddress"
+          class="form-control"
+          placeholder="Nhập địa chỉ công trình..."
+        />
+      </div>
 
-        <div class="form-field">
-          <label for="editMapsLink">Links Maps</label>
-          <input type="url" id="editMapsLink" placeholder="https://maps.google.com/..." />
+      <div class="form-group">
+        <label for="mapsLink">Link maps</label>
+        <div class="input-with-btn">
+          <input
+            type="url"
+            id="mapsLink"
+            class="form-control"
+            placeholder="https://maps.google.com/..."
+          />
+          <button type="button" id="openMapsBtn" class="btn-outline">Mở Maps ↗</button>
         </div>
+      </div>
 
-        <div class="form-field">
-          <label for="editQuoteLink">Link báo giá</label>
-          <input type="url" id="editQuoteLink" placeholder="https://docs.google.com/..." />
-        </div>
+      <div class="form-group">
+        <label for="quoteLink">Link báo giá</label>
+        <input
+          type="url"
+          id="quoteLink"
+          class="form-control"
+          placeholder="https://..."
+        />
+      </div>
 
-        <div class="modal-actions">
-          <button type="button" id="cancelEditBtn" class="btn-secondary">Hủy</button>
-          <button type="submit" id="saveEditBtn" class="btn-primary">Lưu thay đổi</button>
-        </div>
-      </form>
-    </div>
+      <div class="form-actions">
+        <a href="projects.html" class="btn-cancel">Hủy</a>
+        <button type="submit" id="submitBtn" class="btn-submit">Lưu công trình</button>
+      </div>
+    </form>
   </div>
 
   <script src="attendance.js"></script>
