@@ -4,7 +4,7 @@
 // const API_URL = 'https://script.google.com/macros/s/AKfycby30C_4X1DFeHjMzAeZcidqOBoHCScbZwxSOM707PE8JRl6r_deVv2ZweTbyK7Nzsn4/exec';
 
 // Development: 1.0.0
-const API_URL = 'https://script.google.com/macros/s/AKfycbwwEwnP5sBGY9qUiWZMIwpRyNfkv98Zxc9MLLCtMHjezNCXQfXkbxfLg2c1MVpcctia/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbzftIOMbbqSs-rwPfTN3xoPhBqFNWsjwIcSwVRf7KCPBn4TGzo0msL6j80Rq3mkP-fxzA/exec';
 const FINANCE_INIT_CACHE_KEY = 'mtg_finance_init_cache_v1';
 const FINANCE_INIT_TTL_MS = 5 * 60 * 1000; // 5 phút
 const CHIEN_ACCOUNT_NAME = 'Quốc Chiến';
@@ -2997,6 +2997,808 @@ function initProjectAddPage() {
   loadCustomerSuggestions();
 }
 
+// ─── 9. Trang Danh sách & Chỉnh sửa đơn hàng (orders.html) ────────────────
+
+function initOrdersPage() {
+  let ordersData = [];
+  let projectsList = [];
+  let suppliersList = [];
+  let activeFilterMode = 'all'; // 'all' | 'supplier' | 'project' | 'date'
+  let isSubmitting = false;
+  let editingOrder = null;
+
+  const el = {
+    alert: getEl('pageAlert'),
+    tabs: document.querySelectorAll('#orderFilterTabs .filter-chip'),
+    filterSupplier: getEl('filterSupplier'),
+    filterProject: getEl('filterProject'),
+    filterDateRange: getEl('filterDateRange'),
+    filterMonth: getEl('filterMonth'),
+    countText: getEl('orderCountText'),
+    refreshBtn: getEl('refreshOrdersBtn'),
+    tableWrap: getEl('orderTableWrap'),
+    tbody: getEl('orderTableBody'),
+    empty: getEl('emptyOrderState'),
+    modal: getEl('editOrderModal'),
+    closeModalBtn: getEl('closeEditOrderModalBtn'),
+    cancelModalBtn: getEl('cancelEditOrderBtn'),
+    editForm: getEl('editOrderForm'),
+    editOrderId: getEl('editOrderId'),
+    editOrderValue: getEl('editOrderValue'),
+    editOrderProject: getEl('editOrderProject'),
+    editOrderDate: getEl('editOrderDate'),
+    editDeliveryDate: getEl('editDeliveryDate'),
+    editInvoiceLink: getEl('editInvoiceLink'),
+    previewInvoiceLinkBtn: getEl('previewInvoiceLinkBtn'),
+    saveEditBtn: getEl('saveEditOrderBtn')
+  };
+
+  attachCurrencyInput(el.editOrderValue, { allowZero: true });
+
+  function showAlert(type, message) {
+    if (!el.alert) return;
+    el.alert.className = `alert-box ${type}`;
+    el.alert.textContent = message;
+  }
+
+  function hideAlert() {
+    if (!el.alert) return;
+    el.alert.className = 'alert-box';
+    el.alert.textContent = '';
+  }
+
+  function normalizeDateISO(raw) {
+    if (!raw) return '';
+    const str = String(raw).trim();
+    const isoMatch = str.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (isoMatch) return isoMatch[1];
+    const vnMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (vnMatch) {
+      return `${vnMatch[3]}-${vnMatch[2].padStart(2, '0')}-${vnMatch[1].padStart(2, '0')}`;
+    }
+    const parsed = new Date(str);
+    if (!isNaN(parsed.getTime())) {
+      const y = parsed.getFullYear();
+      const m = String(parsed.getMonth() + 1).padStart(2, '0');
+      const d = String(parsed.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+    return '';
+  }
+
+  function extractOrderMonthYear(item) {
+    if (item.month_year) {
+      const my = formatMonthYearDisplay(item.month_year);
+      if (/^\d{2}\/\d{4}$/.test(my)) return my;
+    }
+    const iso = normalizeDateISO(item.order_date);
+    if (iso) {
+      const [, y, m] = iso.split('-');
+      return `${m}/${y}`;
+    }
+    return '';
+  }
+
+  function populateMonthFilterOptions() {
+    if (!el.filterMonth) return;
+    const prev = el.filterMonth.value;
+    const monthSet = new Set();
+
+    const now = new Date();
+    for (let i = 0; i < 6; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      monthSet.add(`${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`);
+    }
+    ordersData.forEach((o) => {
+      const my = extractOrderMonthYear(o);
+      if (my) monthSet.add(my);
+    });
+
+    const sortedMonths = Array.from(monthSet).sort((a, b) => {
+      const [ma, ya] = a.split('/').map(Number);
+      const [mb, yb] = b.split('/').map(Number);
+      return yb !== ya ? yb - ya : mb - ma;
+    });
+
+    el.filterMonth.innerHTML =
+      '<option value="">-- Chọn tháng --</option>' +
+      sortedMonths.map((m) => `<option value="${escapeHtml(m)}">Tháng ${escapeHtml(m)}</option>`).join('');
+
+    if (prev && sortedMonths.includes(prev)) {
+      el.filterMonth.value = prev;
+    }
+  }
+
+  function populateFilterDropdowns() {
+    const supplierSet = new Set(suppliersList.filter(Boolean));
+    const projectSet = new Set(projectsList.filter(Boolean));
+
+    ordersData.forEach((o) => {
+      if (o.supplier) supplierSet.add(o.supplier);
+      if (o.project_name) projectSet.add(o.project_name);
+    });
+
+    const prevSupplier = el.filterSupplier?.value || '';
+    const prevProject = el.filterProject?.value || '';
+
+    if (el.filterSupplier) {
+      const sortedSuppliers = Array.from(supplierSet).sort((a, b) => a.localeCompare(b, 'vi'));
+      el.filterSupplier.innerHTML =
+        '<option value="">-- Tất cả nhà cung cấp --</option>' +
+        sortedSuppliers.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+      el.filterSupplier.value = sortedSuppliers.includes(prevSupplier) ? prevSupplier : '';
+    }
+
+    if (el.filterProject) {
+      const sortedProjects = Array.from(projectSet).sort((a, b) => a.localeCompare(b, 'vi'));
+      el.filterProject.innerHTML =
+        '<option value="">-- Tất cả công trình --</option>' +
+        sortedProjects.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+      el.filterProject.value = sortedProjects.includes(prevProject) ? prevProject : '';
+    }
+
+    if (el.editOrderProject) {
+      const sortedProjects = Array.from(projectSet).sort((a, b) => a.localeCompare(b, 'vi'));
+      el.editOrderProject.innerHTML =
+        '<option value="">-- Chọn công trình --</option>' +
+        sortedProjects.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+    }
+  }
+
+  function syncDateRangeUI() {
+    const rangeVal = el.filterDateRange?.value || 'all';
+    el.filterMonth?.classList.toggle('hidden', rangeVal !== 'month');
+  }
+
+  function matchOrderDateFilter(item) {
+    const rangeVal = el.filterDateRange?.value || 'all';
+    if (rangeVal === 'all') return true;
+
+    if (rangeVal === 'month') {
+      const selectedMonth = (el.filterMonth?.value || '').trim();
+      if (!selectedMonth) return true;
+      return extractOrderMonthYear(item) === selectedMonth;
+    }
+
+    const iso = normalizeDateISO(item.order_date);
+    if (!iso) return false;
+    const [y, m, d] = iso.split('-').map(Number);
+    const orderDateObj = new Date(y, m - 1, d);
+
+    const now = new Date();
+    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const daysDiff = Math.floor((todayMidnight - orderDateObj) / (1000 * 60 * 60 * 24));
+
+    if (rangeVal === '7d') return daysDiff >= 0 && daysDiff <= 7;
+    if (rangeVal === '30d') return daysDiff >= 0 && daysDiff <= 30;
+    return true;
+  }
+
+  function renderOrders() {
+    const selectedSupplier = (el.filterSupplier?.value || '').trim();
+    const selectedProject = (el.filterProject?.value || '').trim();
+
+    const filtered = ordersData.filter((item) => {
+      if (activeFilterMode === 'supplier' && selectedSupplier) {
+        if (item.supplier !== selectedSupplier) return false;
+      } else if (selectedSupplier && item.supplier !== selectedSupplier) {
+        return false;
+      }
+
+      if (activeFilterMode === 'project' && selectedProject) {
+        if (item.project_name !== selectedProject) return false;
+      } else if (selectedProject && item.project_name !== selectedProject) {
+        return false;
+      }
+
+      return matchOrderDateFilter(item);
+    });
+
+    if (el.countText) {
+      el.countText.textContent = `Hiển thị ${filtered.length} đơn hàng`;
+    }
+
+    if (filtered.length === 0) {
+      if (el.tbody) el.tbody.innerHTML = '';
+      el.tableWrap?.classList.add('hidden');
+      el.empty?.classList.remove('hidden');
+      return;
+    }
+
+    el.empty?.classList.add('hidden');
+    el.tableWrap?.classList.remove('hidden');
+    if (!el.tbody) return;
+
+    el.tbody.innerHTML = filtered
+      .map((item) => {
+        const deliveryDisplay = item.delivery_date
+          ? formatShortDateVN(normalizeDateISO(item.delivery_date) || item.delivery_date)
+          : '--';
+
+        return `
+          <tr>
+            <td class="col-supplier">${escapeHtml(item.supplier || '--')}</td>
+            <td class="col-content">${escapeHtml(item.order_content || '')}</td>
+            <td class="col-value">${formatVND(item.total_amount)}</td>
+            <td class="col-date">${escapeHtml(deliveryDisplay)}</td>
+            <td class="col-actions">
+              <div class="row-actions">
+                <button
+                  type="button"
+                  class="icon-btn edit"
+                  data-id="${escapeHtml(item.id)}"
+                  title="Chỉnh sửa đơn hàng"
+                  aria-label="Chỉnh sửa đơn hàng"
+                  ${isSubmitting ? 'disabled' : ''}
+                >✎</button>
+                <button
+                  type="button"
+                  class="icon-btn delete"
+                  data-id="${escapeHtml(item.id)}"
+                  title="Xóa đơn hàng"
+                  aria-label="Xóa đơn hàng"
+                  ${isSubmitting ? 'disabled' : ''}
+                >🗑</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    el.tbody.querySelectorAll('.icon-btn.edit').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openEditOrderModal(btn.dataset.id);
+      });
+    });
+
+    el.tbody.querySelectorAll('.icon-btn.delete').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        handleDeleteOrder(btn.dataset.id);
+      });
+    });
+  }
+
+  function syncPreviewInvoiceBtn() {
+    if (!el.previewInvoiceLinkBtn || !el.editInvoiceLink) return;
+    const url = el.editInvoiceLink.value.trim();
+    if (url) {
+      el.previewInvoiceLinkBtn.href = url;
+      el.previewInvoiceLinkBtn.style.opacity = '1';
+      el.previewInvoiceLinkBtn.style.pointerEvents = 'auto';
+    } else {
+      el.previewInvoiceLinkBtn.href = '#';
+      el.previewInvoiceLinkBtn.style.opacity = '0.45';
+      el.previewInvoiceLinkBtn.style.pointerEvents = 'none';
+    }
+  }
+
+  function openEditOrderModal(orderId) {
+    const item = ordersData.find((o) => String(o.id) === String(orderId));
+    if (!item || !el.modal) return;
+    editingOrder = item;
+
+    populateFilterDropdowns();
+    if (el.editOrderProject && item.project_name) {
+      const exists = Array.from(el.editOrderProject.options).some(
+        (opt) => opt.value === item.project_name
+      );
+      if (!exists) {
+        const opt = document.createElement('option');
+        opt.value = item.project_name;
+        opt.textContent = item.project_name;
+        el.editOrderProject.appendChild(opt);
+      }
+      el.editOrderProject.value = item.project_name;
+    } else if (el.editOrderProject) {
+      el.editOrderProject.value = '';
+    }
+
+    el.editOrderId.value = item.id || '';
+    const amt = Number(item.total_amount) || 0;
+    el.editOrderValue.value = amt > 0 ? amt.toLocaleString('vi-VN') : '0';
+    el.editOrderDate.value = normalizeDateISO(item.order_date) || getTodayISO();
+    el.editDeliveryDate.value = normalizeDateISO(item.delivery_date) || '';
+    el.editInvoiceLink.value = item.invoice_link || '';
+    syncPreviewInvoiceBtn();
+
+    el.modal.classList.remove('hidden');
+  }
+
+  function closeEditOrderModal() {
+    editingOrder = null;
+    el.modal?.classList.add('hidden');
+  }
+
+  function normalizeOrderRows(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    return rawList
+      .map((row, idx) => {
+        if (!row || typeof row !== 'object') return null;
+        return {
+          id: String(row.id || row.order_id || `ORD_${idx + 1}`).trim(),
+          order_date: normalizeDateISO(row.NgayDat ?? row.order_date ?? ''),
+          delivery_date: normalizeDateISO(row.NgayNhan ?? row.delivery_date ?? ''),
+          month_year: String(row.ThangDat ?? row.month_year ?? '').trim(),
+          supplier: String(row.NhaCungCap ?? row.supplier ?? '').trim(),
+          order_content: String(row.NoiDung ?? row.order_content ?? '').trim(),
+          total_amount: Number(row.GiaTri ?? row.total_amount ?? 0) || 0,
+          project_name: String(row.CongTrinh ?? row.project_name ?? '').trim(),
+          category: String(row.PhanLoai ?? row.category ?? '').trim(),
+          invoice_link: String(row.LinkHoaDoan ?? row.LinkHoaDon ?? row.invoice_link ?? '').trim(),
+          created_by: String(row.NguoiNhap ?? row.created_by ?? '').trim(),
+          created_at: String(row.NgayNhap ?? row.created_at ?? '').trim()
+        };
+      })
+      .filter((o) => o && (o.supplier || o.order_content || o.total_amount > 0));
+  }
+
+  async function loadOrdersAndInit() {
+    hideAlert();
+    if (el.countText) el.countText.textContent = 'Đang tải danh sách đơn hàng...';
+
+    try {
+      const [ordersRes, initJson] = await Promise.all([
+        fetch(`${API_URL}?action=getOrdersData&_ts=${Date.now()}`, { cache: 'no-store' }),
+        fetchFinanceInitData().catch(() => null)
+      ]);
+
+      const ordersJson = await ordersRes.json();
+      if (ordersJson.status !== 'success') {
+        throw new Error(ordersJson.message || 'Không thể tải danh sách đơn hàng.');
+      }
+
+      const rawOrders = Array.isArray(ordersJson.data)
+        ? ordersJson.data
+        : Array.isArray(ordersJson.data?.orders)
+          ? ordersJson.data.orders
+          : [];
+      ordersData = normalizeOrderRows(rawOrders);
+
+      const rawProjects = initJson?.data?.projects || ordersJson.data?.projects || [];
+      projectsList = rawProjects
+        .map((p) => (typeof p === 'string' ? p.trim() : String(p.project_name || p.name || '').trim()))
+        .filter(Boolean);
+
+      const rawSuppliers = ordersJson.data?.suppliers || initJson?.data?.recipients || [];
+      suppliersList = rawSuppliers
+        .map((s) => (typeof s === 'string' ? s.trim() : String(s.name || s.supplier || '').trim()))
+        .filter(Boolean);
+
+      populateFilterDropdowns();
+      populateMonthFilterOptions();
+      syncDateRangeUI();
+      renderOrders();
+    } catch (err) {
+      console.error('loadOrdersAndInit error:', err);
+      if (el.countText) el.countText.textContent = 'Hiển thị 0 đơn hàng';
+      if (el.tbody) el.tbody.innerHTML = '';
+      el.tableWrap?.classList.add('hidden');
+      el.empty?.classList.add('hidden');
+      showAlert('error', `Lỗi tải đơn hàng: ${err.message || err}`);
+    }
+  }
+
+  async function handleDeleteOrder(orderId) {
+    if (isSubmitting) return;
+    const item = ordersData.find((o) => String(o.id) === String(orderId));
+    if (!item) return;
+
+    const ok = window.confirm(
+      `Bạn có chắc muốn xóa đơn hàng "${item.order_content || item.id}" của "${item.supplier || 'NCC'}" không?`
+    );
+    if (!ok) return;
+
+    isSubmitting = true;
+    renderOrders();
+    hideAlert();
+
+    try {
+      const result = await postJson({
+        action: 'deleteOrder',
+        id: item.id
+      });
+      if (result.status !== 'success') {
+        throw new Error(result.message || 'Xóa đơn hàng thất bại.');
+      }
+      showAlert('success', result.message || 'Đã xóa đơn hàng thành công!');
+      await loadOrdersAndInit();
+    } catch (err) {
+      showAlert('error', `Lỗi xóa đơn hàng: ${err.message || err}`);
+    } finally {
+      isSubmitting = false;
+      renderOrders();
+    }
+  }
+
+  el.editInvoiceLink?.addEventListener('input', syncPreviewInvoiceBtn);
+  el.closeModalBtn?.addEventListener('click', closeEditOrderModal);
+  el.cancelModalBtn?.addEventListener('click', closeEditOrderModal);
+  el.modal?.addEventListener('click', (e) => {
+    if (e.target === el.modal && !isSubmitting) closeEditOrderModal();
+  });
+
+  el.editForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (isSubmitting || !editingOrder) return;
+
+    const amount = parseVND(el.editOrderValue.value);
+    const orderDate = el.editOrderDate.value;
+    const deliveryDate = el.editDeliveryDate.value;
+    const projectName = el.editOrderProject.value.trim();
+    const invoiceLink = el.editInvoiceLink.value.trim();
+
+    if (!orderDate) {
+      alert('Vui lòng chọn ngày đặt.');
+      return;
+    }
+
+    isSubmitting = true;
+    renderOrders();
+    if (el.saveEditBtn) {
+      el.saveEditBtn.disabled = true;
+      el.saveEditBtn.textContent = 'Đang lưu...';
+    }
+    hideAlert();
+
+    const [, y, m] = orderDate.split('-');
+    const monthYear = y && m ? `${m}/${y}` : '';
+
+    try {
+      const result = await postJson({
+        action: 'updateOrder',
+        id: el.editOrderId.value.trim(),
+        GiaTri: amount,
+        total_amount: amount,
+        CongTrinh: projectName,
+        project_name: projectName,
+        NgayDat: orderDate,
+        order_date: orderDate,
+        ThangDat: monthYear,
+        month_year: monthYear,
+        NgayNhan: deliveryDate,
+        delivery_date: deliveryDate,
+        LinkHoaDoan: invoiceLink,
+        invoice_link: invoiceLink
+      });
+
+      if (result.status !== 'success') {
+        throw new Error(result.message || 'Cập nhật đơn hàng thất bại.');
+      }
+
+      closeEditOrderModal();
+      showAlert('success', result.message || 'Đã cập nhật đơn hàng thành công!');
+      await loadOrdersAndInit();
+    } catch (err) {
+      closeEditOrderModal();
+      showAlert('error', `Lỗi cập nhật đơn hàng: ${err.message || err}`);
+    } finally {
+      isSubmitting = false;
+      if (el.saveEditBtn) {
+        el.saveEditBtn.disabled = false;
+        el.saveEditBtn.textContent = 'Lưu thay đổi';
+      }
+      renderOrders();
+    }
+  });
+
+  el.tabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      el.tabs.forEach((t) => t.classList.remove('active'));
+      tab.classList.add('active');
+      activeFilterMode = tab.dataset.mode || 'all';
+
+      if (activeFilterMode === 'all') {
+        if (el.filterSupplier) el.filterSupplier.value = '';
+        if (el.filterProject) el.filterProject.value = '';
+        if (el.filterDateRange) el.filterDateRange.value = 'all';
+        if (el.filterMonth) el.filterMonth.value = '';
+        syncDateRangeUI();
+        renderOrders();
+      } else if (activeFilterMode === 'supplier') {
+        el.filterSupplier?.focus();
+      } else if (activeFilterMode === 'project') {
+        el.filterProject?.focus();
+      } else if (activeFilterMode === 'date') {
+        el.filterDateRange?.focus();
+      }
+    });
+  });
+
+  el.filterSupplier?.addEventListener('change', renderOrders);
+  el.filterProject?.addEventListener('change', renderOrders);
+  el.filterDateRange?.addEventListener('change', () => {
+    syncDateRangeUI();
+    renderOrders();
+  });
+  el.filterMonth?.addEventListener('change', renderOrders);
+  el.refreshBtn?.addEventListener('click', loadOrdersAndInit);
+
+  loadOrdersAndInit();
+}
+
+// ─── 10. Trang Tạo đơn hàng (order-add.html) ────────────────────────────────
+
+function initOrderAddPage() {
+  const form = getEl('createOrderForm');
+  const statusBox = getEl('orderAddStatus');
+  const supplierInput = getEl('orderSupplier');
+  const supplierSuggestList = getEl('supplierSuggestList');
+  const contentInput = getEl('orderContent');
+  const totalValueInput = getEl('orderTotalValue');
+  const projectSelect = getEl('orderProject');
+  const categorySelect = getEl('orderCategory');
+  const orderDateInput = getEl('orderDate');
+  const deliveryDateInput = getEl('deliveryDate');
+  const invoiceInput = getEl('invoiceImageInput');
+  const previewWrap = getEl('invoicePreviewWrap');
+  const previewImg = getEl('invoicePreviewImg');
+  const removeImgBtn = getEl('removeInvoiceImgBtn');
+  const submitBtn = getEl('submitOrderBtn');
+
+  let invoiceImagePayload = null;
+  let deliveryTouched = false;
+
+  attachCurrencyInput(totalValueInput);
+
+  function showStatus(type, message) {
+    if (!statusBox) return;
+    statusBox.className = `status-msg ${type}`;
+    statusBox.textContent = message;
+  }
+
+  function hideStatus() {
+    if (!statusBox) return;
+    statusBox.className = 'status-msg';
+    statusBox.textContent = '';
+  }
+
+  function compressInvoiceImage(file, maxWidth = 1400, quality = 0.82) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, maxWidth / img.width);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          resolve({
+            dataUrl,
+            base64: dataUrl.split(',')[1],
+            mimeType: 'image/jpeg',
+            fileName: file.name.replace(/\.[^.]+$/, '') + '.jpg'
+          });
+        };
+        img.onerror = reject;
+        img.src = event.target.result;
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderSupplierDatalist(recipients) {
+    if (!supplierSuggestList) return;
+    const names = new Set();
+    (Array.isArray(recipients) ? recipients : []).forEach((r) => {
+      const name = typeof r === 'string' ? r : r?.name;
+      if (name && String(name).trim()) names.add(String(name).trim());
+    });
+    supplierSuggestList.innerHTML = Array.from(names)
+      .map((n) => `<option value="${escapeHtml(n)}"></option>`)
+      .join('');
+  }
+
+  function normalizeOrderCategories(rawCategories) {
+    if (!Array.isArray(rawCategories)) return [];
+    const seen = new Set();
+    const result = [];
+
+    rawCategories.forEach((item) => {
+      if (typeof item === 'string') {
+        const name = item.trim();
+        if (!name) return;
+        const key = name.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        result.push({ category_id: '', category_name: name, status: 'active' });
+        return;
+      }
+
+      if (!item || typeof item !== 'object') return;
+      const categoryId = String(item.category_id || item.id || '').trim();
+      const categoryName = String(
+        item.category_name || item.name || item['Tên phân loại'] || ''
+      ).trim();
+      const status = String(item.status || '').trim().toLowerCase();
+
+      if (!categoryName) return;
+      if (status && status !== 'active' && status !== 'hoạt động' && status !== 'enabled') {
+        return;
+      }
+
+      const key = categoryName.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      result.push({
+        category_id: categoryId,
+        category_name: categoryName,
+        status: item.status || 'active'
+      });
+    });
+
+    return result;
+  }
+
+  async function loadInitOptions() {
+    try {
+      const json = await fetchFinanceInitData();
+      const projects = json?.data?.projects || [];
+      let categories = normalizeOrderCategories(json?.data?.order_categories);
+
+      if (categories.length === 0) {
+        try {
+          const catRes = await fetch(`${API_URL}?action=getOrderCategories&_ts=${Date.now()}`, {
+            cache: 'no-store'
+          });
+          const catJson = await catRes.json();
+          if (catJson?.status === 'success') {
+            categories = normalizeOrderCategories(catJson.data);
+          }
+        } catch {
+          // Bỏ qua nếu endpoint riêng chưa được deploy
+        }
+      }
+
+      const recipients = json?.data?.recipients || [];
+
+      populateSelect(projectSelect, projects, {
+        placeholder: '-- Chọn công trình --',
+        getValue: (p) => (typeof p === 'string' ? p : p.project_name || p.name),
+        getLabel: (p) => (typeof p === 'string' ? p : p.project_name || p.name)
+      });
+
+      populateSelect(categorySelect, categories, {
+        placeholder: '-- Chọn phân loại --',
+        getValue: (c) => c.category_name,
+        getLabel: (c) => c.category_name
+      });
+
+      renderSupplierDatalist(recipients);
+    } catch (err) {
+      console.warn('Không tải được dữ liệu khởi tạo tạo đơn hàng:', err);
+    }
+  }
+
+  orderDateInput?.addEventListener('change', () => {
+    if (!deliveryTouched && deliveryDateInput) {
+      deliveryDateInput.value = orderDateInput.value;
+    }
+  });
+
+  deliveryDateInput?.addEventListener('change', () => {
+    deliveryTouched = true;
+  });
+
+  invoiceInput?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressInvoiceImage(file);
+      invoiceImagePayload = {
+        base64: compressed.base64,
+        mimeType: compressed.mimeType,
+        fileName: compressed.fileName
+      };
+      if (previewImg) previewImg.src = compressed.dataUrl;
+      previewWrap?.classList.add('show');
+    } catch {
+      showStatus('error', 'Không đọc được ảnh hóa đơn.');
+    }
+  });
+
+  removeImgBtn?.addEventListener('click', () => {
+    invoiceImagePayload = null;
+    if (invoiceInput) invoiceInput.value = '';
+    if (previewImg) previewImg.src = '';
+    previewWrap?.classList.remove('show');
+  });
+
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    hideStatus();
+
+    const supplier = supplierInput?.value.trim() || '';
+    const orderContent = contentInput?.value.trim() || '';
+    const totalAmount = parseVND(totalValueInput?.value);
+    const projectName = projectSelect?.value.trim() || '';
+    const category = categorySelect?.value.trim() || '';
+    const orderDate = orderDateInput?.value || getTodayISO();
+    const deliveryDate = deliveryDateInput?.value || '';
+
+    if (!supplier) {
+      showStatus('error', 'Vui lòng nhập nhà cung cấp.');
+      return;
+    }
+    if (!orderContent) {
+      showStatus('error', 'Vui lòng nhập nội dung đơn hàng.');
+      return;
+    }
+    if (totalAmount <= 0) {
+      showStatus('error', 'Vui lòng nhập tổng giá trị lớn hơn 0.');
+      return;
+    }
+    if (!category) {
+      showStatus('error', 'Vui lòng chọn phân loại đơn hàng.');
+      return;
+    }
+
+    const [, y, m] = orderDate.split('-');
+    const monthYear = y && m ? `${m}/${y}` : '';
+
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = invoiceImagePayload
+        ? 'Đang tải hóa đơn & lưu...'
+        : 'Đang lưu đơn hàng...';
+    }
+
+    const payload = {
+      action: 'insertOrder',
+      NgayDat: orderDate,
+      order_date: orderDate,
+      NgayNhan: deliveryDate,
+      delivery_date: deliveryDate,
+      ThangDat: monthYear,
+      month_year: monthYear,
+      NhaCungCap: supplier,
+      supplier,
+      NoiDung: orderContent,
+      order_content: orderContent,
+      GiaTri: totalAmount,
+      total_amount: totalAmount,
+      CongTrinh: projectName,
+      project_name: projectName,
+      PhanLoai: category,
+      category,
+      NguoiNhap: getCurrentUserName(),
+      created_by: getCurrentUserName(),
+      invoice_image: invoiceImagePayload
+    };
+
+    try {
+      const json = await postJson(payload);
+      if (json.status !== 'success') {
+        throw new Error(json.message || 'Lưu đơn hàng thất bại.');
+      }
+
+      try { sessionStorage.removeItem(FINANCE_INIT_CACHE_KEY); } catch {}
+      showStatus('success', json.message || 'Đã tạo đơn hàng thành công! Đang chuyển về danh sách...');
+      setTimeout(() => {
+        window.location.href = 'orders.html';
+      }, 700);
+    } catch (err) {
+      console.error('insertOrder error:', err);
+      showStatus('error', `Lỗi lưu đơn hàng: ${err.message || err}`);
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Lưu đơn hàng';
+      }
+    }
+  });
+
+  const today = getTodayISO();
+  if (orderDateInput) orderDateInput.value = today;
+  if (deliveryDateInput) deliveryDateInput.value = today;
+  loadInitOptions();
+}
+
 // ─── Router: tự nhận biết đang ở trang nào và khởi tạo đúng ─────────────────
 
 (function router() {
@@ -3012,4 +3814,6 @@ function initProjectAddPage() {
   if (getEl('transferForm'))     return initTransferPage();
   if (getEl('projectTableBody'))      return initProjectsPage();
   if (getEl('addProjectForm'))   return initProjectAddPage();
+  if (getEl('orderTableBody'))     return initOrdersPage();
+  if (getEl('createOrderForm'))  return initOrderAddPage();
 })();
