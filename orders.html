@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Danh sách đơn hàng</title>
+  <meta name="theme-color" content="#1a73e8" />
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --primary: #1a73e8;
+      --primary-hover: #1557b0;
+      --success: #059669;
+      --danger: #dc2626;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --input-border: #d1d5db;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+    .container {
+      max-width: 820px; margin: 0 auto; background: var(--card);
+      border-radius: 12px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+    }
+
+    /* Header */
+    .header-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 16px; gap: 10px;
+    }
+    .header-left { display: flex; align-items: center; gap: 10px; }
+    .back-btn {
+      width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--border);
+      background: #f8fafc; color: var(--text); font-size: 16px; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+      text-decoration: none;
+    }
+    .back-btn:hover { background: #eff6ff; border-color: var(--primary); color: var(--primary); }
+    h1 { margin: 0; font-size: 19px; }
+
+    .btn-add {
+      padding: 9px 14px; border-radius: 8px; border: none;
+      background: var(--primary); color: #fff; font-size: 13.5px; font-weight: 600;
+      cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+      white-space: nowrap;
+    }
+    .btn-add:hover { background: var(--primary-hover); }
+
+    /* Banner thông báo */
+    .alert-box {
+      padding: 10px 12px; border-radius: 8px; font-size: 13.5px;
+      margin-bottom: 14px; display: none;
+    }
+    .alert-box.success { display: block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+    .alert-box.error { display: block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+
+    /* Filter Box */
+    .filter-box {
+      background: #f8fafc; border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px; margin-bottom: 16px;
+    }
+    .filter-tabs {
+      display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap;
+    }
+    .filter-chip {
+      padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border);
+      background: #fff; color: var(--muted); font-size: 12.5px; font-weight: 600;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .filter-chip.active {
+      background: var(--primary); color: #fff; border-color: var(--primary);
+    }
+    .filter-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    }
+    @media (max-width: 640px) {
+      .filter-grid { grid-template-columns: 1fr; }
+    }
+    .filter-control {
+      width: 100%; padding: 8px 10px; border: 1px solid var(--input-border);
+      border-radius: 8px; font-size: 13.5px; background: #fff; color: var(--text);
+    }
+    .filter-control:focus { outline: none; border-color: var(--primary); }
+
+    .date-filter-group {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    }
+    .date-filter-group.hidden { display: none; }
+
+    /* Meta */
+    .list-meta {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12.5px; color: var(--muted); margin-bottom: 10px;
+    }
+    .btn-refresh {
+      border: none; background: transparent; color: var(--primary);
+      font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 2px 6px;
+    }
+    .btn-refresh:hover { text-decoration: underline; }
+
+    /* Table */
+    .table-wrap {
+      width: 100%; overflow-x: auto;
+      border: 1px solid var(--border); border-radius: 10px; background: #fff;
+    }
+    .order-table {
+      width: 100%; border-collapse: collapse; font-size: 13.5px;
+    }
+    .order-table th,
+    .order-table td {
+      padding: 11px 12px; border-bottom: 1px solid var(--border);
+      text-align: left; vertical-align: middle;
+    }
+    .order-table th {
+      background: #f8fafc; font-weight: 700; color: #374151;
+      white-space: nowrap;
+    }
+    .order-table tbody tr:last-child td { border-bottom: none; }
+    .order-table tbody tr:hover { background: #f8fafc; }
+
+    .col-supplier { font-weight: 600; color: var(--text); white-space: nowrap; }
+    .col-content { min-width: 180px; color: var(--text); }
+    .col-value { white-space: nowrap; font-weight: 700; color: var(--success); }
+    .col-date { white-space: nowrap; color: #374151; }
+    .col-actions { white-space: nowrap; text-align: right; }
+
+    .row-actions {
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .icon-btn {
+      width: 30px; height: 30px; border-radius: 7px;
+      border: 1px solid var(--border); background: #f8fafc;
+      color: var(--text); font-size: 14px; line-height: 1;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+      transition: all 0.15s ease;
+    }
+    .icon-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .icon-btn.edit:hover:not(:disabled) {
+      border-color: var(--primary); color: var(--primary); background: #eff6ff;
+    }
+    .icon-btn.delete:hover:not(:disabled) {
+      border-color: var(--danger); color: var(--danger); background: #fef2f2;
+    }
+
+    .empty-state {
+      text-align: center; padding: 28px 16px; color: var(--muted);
+      border: 1px dashed var(--border); border-radius: 10px; font-size: 14px;
+    }
+    .hidden { display: none; }
+
+    /* Modal Chỉnh sửa đơn hàng */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.48);
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px; z-index: 1000;
+    }
+    .modal-backdrop.hidden { display: none; }
+    .modal-card {
+      width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto;
+      background: #fff; border-radius: 12px; padding: 18px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.2);
+    }
+    .modal-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+    }
+    .modal-header h2 { margin: 0; font-size: 17px; }
+    .modal-close {
+      border: none; background: transparent; font-size: 22px; line-height: 1;
+      cursor: pointer; color: var(--muted); padding: 2px 6px;
+    }
+    .form-field { margin-bottom: 12px; }
+    .form-field label {
+      display: block; font-size: 12.5px; font-weight: 600;
+      margin-bottom: 5px; color: #374151;
+    }
+    .form-field input,
+    .form-field select {
+      width: 100%; padding: 9px 10px; border: 1px solid var(--input-border);
+      border-radius: 8px; font-size: 14px; background: #fff; color: var(--text);
+    }
+    .form-field input:focus,
+    .form-field select:focus {
+      outline: none; border-color: var(--primary);
+    }
+    .input-action-row {
+      display: flex; gap: 8px; align-items: center;
+    }
+    .input-action-row input { flex: 1; }
+    .btn-link-preview {
+      padding: 9px 11px; border-radius: 8px; border: 1px solid var(--input-border);
+      background: #f8fafc; color: var(--primary); font-size: 12.5px; font-weight: 600;
+      text-decoration: none; white-space: nowrap;
+    }
+    .btn-link-preview:hover { background: #eff6ff; border-color: var(--primary); }
+
+    .two-col-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+    }
+    @media (max-width: 480px) {
+      .two-col-grid { grid-template-columns: 1fr; }
+    }
+
+    .modal-actions {
+      display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;
+    }
+    .btn-secondary {
+      padding: 9px 14px; border-radius: 8px; border: 1px solid var(--input-border);
+      background: #f3f4f6; color: var(--text); font-weight: 600; cursor: pointer;
+    }
+    .btn-primary {
+      padding: 9px 14px; border-radius: 8px; border: none;
+      background: var(--primary); color: #fff; font-weight: 600; cursor: pointer;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-primary:disabled { opacity: 0.65; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header-bar">
+      <div class="header-left">
+        <a href="index.html" class="back-btn" aria-label="Quay lại">←</a>
+        <h1>Danh sách đơn hàng</h1>
+      </div>
+      <a href="order-add.html" class="btn-add">+ Tạo đơn hàng</a>
+    </div>
+
+    <div id="pageAlert" class="alert-box"></div>
+
+    <div class="filter-box">
+      <div class="filter-tabs" id="orderFilterTabs">
+        <button type="button" class="filter-chip active" data-mode="all">Toàn bộ</button>
+        <button type="button" class="filter-chip" data-mode="supplier">Nhà cung cấp</button>
+        <button type="button" class="filter-chip" data-mode="project">Công trình</button>
+        <button type="button" class="filter-chip" data-mode="date">Ngày đặt hàng</button>
+      </div>
+
+      <div class="filter-grid">
+        <select id="filterSupplier" class="filter-control" aria-label="Lọc theo nhà cung cấp">
+          <option value="">-- Tất cả nhà cung cấp --</option>
+        </select>
+
+        <select id="filterProject" class="filter-control" aria-label="Lọc theo công trình">
+          <option value="">-- Tất cả công trình --</option>
+        </select>
+
+        <div class="date-filter-group">
+          <select id="filterDateRange" class="filter-control" aria-label="Lọc ngày đặt hàng">
+            <option value="all">Mọi ngày đặt</option>
+            <option value="7d">7 ngày gần nhất</option>
+            <option value="30d">30 ngày gần nhất</option>
+            <option value="month">Theo tháng</option>
+          </select>
+          <select id="filterMonth" class="filter-control hidden" aria-label="Chọn tháng đặt hàng">
+            <option value="">-- Chọn tháng --</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="list-meta">
+      <span id="orderCountText">Đang tải danh sách đơn hàng...</span>
+      <button type="button" id="refreshOrdersBtn" class="btn-refresh">↻ Làm mới</button>
+    </div>
+
+    <div id="orderTableWrap" class="table-wrap hidden">
+      <table class="order-table">
+        <thead>
+          <tr>
+            <th>Nhà cung cấp</th>
+            <th>Nội dung</th>
+            <th>Giá trị</th>
+            <th>Ngày nhận hàng</th>
+            <th>Thao tác</th>
+          </tr>
+        </thead>
+        <tbody id="orderTableBody"></tbody>
+      </table>
+    </div>
+
+    <div id="emptyOrderState" class="empty-state hidden">
+      Không tìm thấy đơn hàng nào phù hợp.
+    </div>
+  </div>
+
+  <!-- Màn hình / Modal Chỉnh sửa đơn hàng -->
+  <div id="editOrderModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="editOrderModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="editOrderModalTitle">Chỉnh sửa đơn hàng</h2>
+        <button type="button" id="closeEditOrderModalBtn" class="modal-close" aria-label="Đóng">×</button>
+      </div>
+
+      <form id="editOrderForm">
+        <input type="hidden" id="editOrderId" />
+
+        <div class="form-field">
+          <label for="editOrderValue">Giá trị</label>
+          <input
+            type="text"
+            id="editOrderValue"
+            inputmode="numeric"
+            required
+            placeholder="0 ₫"
+          />
+        </div>
+
+        <div class="form-field">
+          <label for="editOrderProject">Công trình</label>
+          <select id="editOrderProject">
+            <option value="">-- Chọn công trình --</option>
+          </select>
+        </div>
+
+        <div class="two-col-grid">
+          <div class="form-field">
+            <label for="editOrderDate">Ngày đặt</label>
+            <input type="date" id="editOrderDate" required />
+          </div>
+
+          <div class="form-field">
+            <label for="editDeliveryDate">Ngày nhận</label>
+            <input type="date" id="editDeliveryDate" />
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="editInvoiceLink">Link hóa đơn</label>
+          <div class="input-action-row">
+            <input
+              type="url"
+              id="editInvoiceLink"
+              placeholder="https://drive.google.com/..."
+            />
+            <a id="previewInvoiceLinkBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn-link-preview">Xem ↗</a>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="cancelEditOrderBtn" class="btn-secondary">Hủy</button>
+          <button type="submit" id="saveEditOrderBtn" class="btn-primary">Lưu thay đổi</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="attendance.js"></script>
+</body>
+</html>

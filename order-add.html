@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tạo đơn hàng</title>
+  <meta name="theme-color" content="#1a73e8" />
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --primary: #1a73e8;
+      --primary-hover: #1557b0;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --input-border: #d1d5db;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+    .container {
+      max-width: 600px; margin: 0 auto; background: var(--card);
+      border-radius: 12px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+    }
+
+    .header-bar {
+      display: flex; align-items: center; gap: 10px;
+      margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .back-btn {
+      width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--border);
+      background: #f8fafc; color: var(--text); font-size: 16px; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+      text-decoration: none;
+    }
+    .back-btn:hover { background: #eff6ff; border-color: var(--primary); color: var(--primary); }
+    h1 { margin: 0; font-size: 19px; }
+
+    .status-msg {
+      padding: 10px 12px; border-radius: 8px; font-size: 13.5px;
+      margin-bottom: 14px; display: none;
+    }
+    .status-msg.success { display: block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+    .status-msg.error { display: block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+
+    .form-group { margin-bottom: 14px; }
+    label {
+      display: block; font-size: 13px; font-weight: 600;
+      margin-bottom: 6px; color: #374151;
+    }
+    .req { color: #dc2626; }
+
+    .form-control {
+      width: 100%; padding: 9px 11px; border: 1px solid var(--input-border);
+      border-radius: 8px; font-size: 14px; background: #fff; color: var(--text);
+    }
+    .form-control:focus { outline: none; border-color: var(--primary); }
+    textarea.form-control { min-height: 76px; resize: vertical; }
+
+    .two-col-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+    }
+    @media (max-width: 480px) {
+      .two-col-grid { grid-template-columns: 1fr; }
+    }
+
+    .file-drop-box {
+      border: 1px dashed var(--input-border); border-radius: 10px;
+      padding: 12px; background: #f8fafc;
+    }
+    .file-hint {
+      font-size: 12px; color: var(--muted); margin-top: 6px;
+    }
+    .preview-wrap {
+      margin-top: 10px; position: relative; display: none;
+    }
+    .preview-wrap.show { display: block; }
+    .preview-wrap img {
+      max-width: 100%; max-height: 220px; border-radius: 8px;
+      border: 1px solid var(--border); display: block;
+    }
+    .remove-img-btn {
+      margin-top: 8px; padding: 5px 10px; border-radius: 6px;
+      border: 1px solid #fecaca; background: #fef2f2; color: #b91c1c;
+      font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+
+    .form-actions {
+      display: flex; justify-content: flex-end; gap: 10px;
+      margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border);
+    }
+    .btn-cancel {
+      padding: 10px 16px; border-radius: 8px; border: 1px solid var(--input-border);
+      background: #f3f4f6; color: var(--text); font-size: 14px; font-weight: 600;
+      text-decoration: none; display: inline-flex; align-items: center;
+    }
+    .btn-submit {
+      padding: 10px 18px; border-radius: 8px; border: none;
+      background: var(--primary); color: #fff; font-size: 14px; font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-submit:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-submit:disabled { opacity: 0.65; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header-bar">
+      <a href="orders.html" class="back-btn" aria-label="Quay lại danh sách đơn hàng">←</a>
+      <h1>Tạo đơn hàng</h1>
+    </div>
+
+    <div id="orderAddStatus" class="status-msg"></div>
+
+    <form id="createOrderForm">
+      <div class="form-group">
+        <label for="orderSupplier">Nhà cung cấp <span class="req">*</span></label>
+        <input
+          type="text"
+          id="orderSupplier"
+          class="form-control"
+          list="supplierSuggestList"
+          required
+          placeholder="Nhập hoặc chọn nhà cung cấp..."
+        />
+        <datalist id="supplierSuggestList"></datalist>
+      </div>
+
+      <div class="form-group">
+        <label for="orderContent">Nội dung đơn <span class="req">*</span></label>
+        <textarea
+          id="orderContent"
+          class="form-control"
+          required
+          placeholder="Ví dụ: Ván MDF chống ẩm An Cường 17mm, bản lề giảm chấn..."
+        ></textarea>
+      </div>
+
+      <div class="form-group">
+        <label for="orderTotalValue">Tổng giá trị <span class="req">*</span></label>
+        <input
+          type="text"
+          id="orderTotalValue"
+          class="form-control"
+          inputmode="numeric"
+          required
+          placeholder="0 ₫"
+        />
+      </div>
+
+      <div class="two-col-grid">
+        <div class="form-group">
+          <label for="orderProject">Công trình</label>
+          <select id="orderProject" class="form-control">
+            <option value="">-- Chọn công trình --</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="orderCategory">Phân loại <span class="req">*</span></label>
+          <select id="orderCategory" class="form-control" required>
+            <option value="">-- Chọn phân loại --</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="two-col-grid">
+        <div class="form-group">
+          <label for="orderDate">Ngày đặt <span class="req">*</span></label>
+          <input type="date" id="orderDate" class="form-control" required />
+        </div>
+
+        <div class="form-group">
+          <label for="deliveryDate">Ngày nhận</label>
+          <input type="date" id="deliveryDate" class="form-control" />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="invoiceImageInput">Hóa đơn (Ảnh)</label>
+        <div class="file-drop-box">
+          <input
+            type="file"
+            id="invoiceImageInput"
+            accept="image/*"
+          />
+          <div class="file-hint">Ảnh sẽ được tải lên thư mục hóa đơn và tự động lưu link vào cột <code>LinkHoaDon</code> của bảng <code>DonHang_2026</code>.</div>
+          <div id="invoicePreviewWrap" class="preview-wrap">
+            <img id="invoicePreviewImg" alt="Xem trước hóa đơn" />
+            <button type="button" id="removeInvoiceImgBtn" class="remove-img-btn">Xóa ảnh đã chọn</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-actions">
+        <a href="orders.html" class="btn-cancel">Hủy</a>
+        <button type="submit" id="submitOrderBtn" class="btn-submit">Lưu đơn hàng</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="attendance.js"></script>
+</body>
+</html>

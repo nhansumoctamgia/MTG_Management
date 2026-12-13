@@ -27,10 +27,46 @@
     }
     .header-bar {
       display: flex; align-items: center; justify-content: space-between;
-      margin-bottom: 16px; gap: 10px;
+      margin-bottom: 16px; gap: 10px; position: relative;
     }
     h1 { margin: 0; font-size: 20px; }
     .sub-text { margin: 0 0 18px; font-size: 13px; color: var(--muted); }
+
+    /* Nút Menu góc phải & Dropdown */
+    .header-menu-wrap { position: relative; }
+    .icon-menu-btn {
+      width: 38px; height: 38px; border-radius: 10px;
+      border: 1px solid var(--border); background: #f8fafc;
+      color: var(--text); font-size: 18px; font-weight: 600;
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .icon-menu-btn:hover,
+    .icon-menu-btn[aria-expanded="true"] {
+      background: #eff6ff; border-color: var(--primary); color: var(--primary);
+    }
+    .header-dropdown {
+      position: absolute; top: calc(100% + 8px); right: 0;
+      min-width: 196px; background: var(--card);
+      border: 1px solid var(--border); border-radius: 10px;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.12);
+      padding: 6px; z-index: 40;
+    }
+    .header-dropdown-item {
+      display: flex; align-items: center; gap: 10px;
+      width: 100%; padding: 10px 12px; border: 0; background: transparent;
+      border-radius: 8px; font-size: 14px; font-weight: 600;
+      color: var(--text); text-align: left; cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+    .header-dropdown-item:hover {
+      background: #eff6ff; color: var(--primary);
+    }
+    .header-dropdown-icon {
+      width: 24px; height: 24px; border-radius: 6px;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 13px; flex-shrink: 0;
+    }
 
     .menu-section { margin-top: 20px; }
     .menu-section h2 { margin: 0 0 10px; font-size: 16px; }
@@ -56,6 +92,10 @@
     .badge-income { background: #ecfdf5; color: var(--success); }
     .badge-detail { background: #f3f4f6; color: #374151; }
     .badge-transfer { background: #eef2ff; color: #4f46e5; }
+    .badge-project { background: #eff6ff; color: var(--primary); }
+    .badge-order { background: #fef3c7; color: #b45309; }
+    .badge-debt { background: #fdf2f8; color: #be185d; }
+    .badge-report { background: #f0fdf4; color: #15803d; }
     .arrow { color: var(--muted); font-size: 16px; }
 
     /* Tổng tài khoản */
@@ -89,7 +129,38 @@
   <div class="container">
     <div class="header-bar">
       <h1>Quản lý</h1>
+
+      <div class="header-menu-wrap">
+        <button
+          type="button"
+          id="topMenuBtn"
+          class="icon-menu-btn"
+          aria-label="Mở menu điều hướng"
+          aria-expanded="false"
+          aria-controls="topMenuDropdown"
+        >☰</button>
+
+        <nav id="topMenuDropdown" class="header-dropdown hidden" aria-label="Menu chức năng">
+          <button type="button" class="header-dropdown-item" data-target="projects.html">
+            <span class="header-dropdown-icon badge-project">🏗️</span>
+            <span>Công trình</span>
+          </button>
+          <button type="button" class="header-dropdown-item" data-target="orders.html">
+            <span class="header-dropdown-icon badge-order">📦</span>
+            <span>Đơn Hàng</span>
+          </button>
+          <button type="button" class="header-dropdown-item" data-target="debts.html">
+            <span class="header-dropdown-icon badge-debt">💳</span>
+            <span>Công nợ</span>
+          </button>
+          <button type="button" class="header-dropdown-item" data-target="reports.html">
+            <span class="header-dropdown-icon badge-report">📊</span>
+            <span>Báo cáo</span>
+          </button>
+        </nav>
+      </div>
     </div>
+
     <p class="sub-text">Chọn chức năng để chuyển sang màn hình tương ứng</p>
 
     <div id="managementMenu">
@@ -137,13 +208,6 @@
             </span>
             <span class="arrow">→</span>
           </button>
-          <button type="button" class="menu-btn" data-target="account-detail.html">
-            <span class="menu-left">
-              <span class="badge badge-detail">≡</span>
-              <span>Chi tiết tài khoản</span>
-            </span>
-            <span class="arrow">→</span>
-          </button>
         </div>
       </section>
 
@@ -163,6 +227,44 @@
     </div>
   </div>
 
+  <script>
+    (function initTopHeaderMenu() {
+      const menuBtn = document.getElementById('topMenuBtn');
+      const dropdown = document.getElementById('topMenuDropdown');
+      if (!menuBtn || !dropdown) return;
+
+      function setMenuOpen(isOpen) {
+        dropdown.classList.toggle('hidden', !isOpen);
+        menuBtn.setAttribute('aria-expanded', String(isOpen));
+      }
+
+      menuBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isCurrentlyOpen = !dropdown.classList.contains('hidden');
+        setMenuOpen(!isCurrentlyOpen);
+      });
+
+      dropdown.querySelectorAll('.header-dropdown-item[data-target]').forEach((item) => {
+        item.addEventListener('click', () => {
+          const target = item.getAttribute('data-target');
+          setMenuOpen(false);
+          if (target) window.location.href = target;
+        });
+      });
+
+      document.addEventListener('click', (e) => {
+        if (!dropdown.classList.contains('hidden') && !e.target.closest('.header-menu-wrap')) {
+          setMenuOpen(false);
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !dropdown.classList.contains('hidden')) {
+          setMenuOpen(false);
+        }
+      });
+    })();
+  </script>
   <script src="attendance.js"></script>
 </body>
 </html>

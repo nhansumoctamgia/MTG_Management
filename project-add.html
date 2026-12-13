@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Thêm công trình</title>
+  <meta name="theme-color" content="#1a73e8" />
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --primary: #1a73e8;
+      --primary-hover: #1557b0;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --input-border: #d1d5db;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+    .container {
+      max-width: 600px; margin: 0 auto; background: var(--card);
+      border-radius: 12px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+    }
+
+    .header-bar {
+      display: flex; align-items: center; gap: 10px;
+      margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .back-btn {
+      width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--border);
+      background: #f8fafc; color: var(--text); font-size: 16px; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+      text-decoration: none;
+    }
+    .back-btn:hover { background: #eff6ff; border-color: var(--primary); color: var(--primary); }
+    h1 { margin: 0; font-size: 19px; }
+
+    .status-msg {
+      padding: 10px 12px; border-radius: 8px; font-size: 13.5px;
+      margin-bottom: 14px; display: none;
+    }
+    .status-msg.success { display: block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+    .status-msg.error { display: block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+
+    .form-group { margin-bottom: 14px; }
+    .form-group.hidden { display: none; }
+    label {
+      display: block; font-size: 13px; font-weight: 600;
+      margin-bottom: 6px; color: #374151;
+    }
+    .req { color: #dc2626; }
+
+    .form-control {
+      width: 100%; padding: 9px 11px; border: 1px solid var(--input-border);
+      border-radius: 8px; font-size: 14px; background: #fff; color: var(--text);
+    }
+    .form-control:focus { outline: none; border-color: var(--primary); }
+
+    .input-with-btn {
+      display: flex; gap: 8px; align-items: stretch;
+    }
+    .input-with-btn .form-control { flex: 1; }
+    .btn-outline {
+      padding: 0 12px; border-radius: 8px; border: 1px solid var(--input-border);
+      background: #f8fafc; color: var(--text); font-size: 13px; font-weight: 600;
+      cursor: pointer; white-space: nowrap;
+    }
+    .btn-outline:hover { border-color: var(--primary); color: var(--primary); background: #eff6ff; }
+
+    .form-actions {
+      display: flex; justify-content: flex-end; gap: 10px;
+      margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border);
+    }
+    .btn-cancel {
+      padding: 10px 16px; border-radius: 8px; border: 1px solid var(--input-border);
+      background: #f3f4f6; color: var(--text); font-size: 14px; font-weight: 600;
+      text-decoration: none; display: inline-flex; align-items: center;
+    }
+    .btn-submit {
+      padding: 10px 18px; border-radius: 8px; border: none;
+      background: var(--primary); color: #fff; font-size: 14px; font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-submit:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-submit:disabled { opacity: 0.65; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header-bar">
+      <a href="projects.html" class="back-btn" aria-label="Quay lại danh sách công trình">←</a>
+      <h1>Thêm công trình</h1>
+    </div>
+
+    <div id="formStatusMsg" class="status-msg"></div>
+
+    <form id="addProjectForm">
+      <div class="form-group">
+        <label for="customerName">Tên khách hàng <span class="req">*</span></label>
+        <input
+          type="text"
+          id="customerName"
+          class="form-control"
+          list="customerSuggestList"
+          required
+          placeholder="Đang tải gợi ý khách hàng..."
+        />
+        <datalist id="customerSuggestList"></datalist>
+      </div>
+
+      <div class="form-group">
+        <label for="projectName">Tên công trình <span class="req">*</span></label>
+        <input
+          type="text"
+          id="projectName"
+          class="form-control"
+          required
+          placeholder="Ví dụ: Căn hộ S2.05 - Ocean Park"
+        />
+      </div>
+
+      <div class="form-group">
+        <label for="projectStatus">Trạng thái công trình</label>
+        <select id="projectStatus" class="form-control">
+          <option value="Đang tư vấn" selected>Đang tư vấn</option>
+          <option value="Đang thiết kế">Đang thiết kế</option>
+          <option value="Đang dựng CNC">Đang dựng CNC</option>
+          <option value="Đang đặt ván">Đang đặt ván</option>
+          <option value="Chờ sản xuất">Chờ sản xuất</option>
+          <option value="Đang sản xuất">Đang sản xuất</option>
+          <option value="Chờ lắp đặt">Chờ lắp đặt</option>
+          <option value="Đang lắp đặt">Đang lắp đặt</option>
+          <option value="Đã bàn giao">Đã bàn giao</option>
+          <option value="Đã hủy">Đã hủy</option>
+        </select>
+      </div>
+
+      <div id="addHandoverDateGroup" class="form-group hidden">
+        <label for="handoverDate">Ngày bàn giao <span class="req">*</span></label>
+        <input type="date" id="handoverDate" class="form-control" />
+      </div>
+
+      <div id="addCancelReasonGroup" class="form-group hidden">
+        <label for="cancelReason">Lý do hủy <span class="req">*</span></label>
+        <input
+          type="text"
+          id="cancelReason"
+          class="form-control"
+          placeholder="Nhập lý do hủy công trình..."
+        />
+      </div>
+
+      <div class="form-group">
+        <label for="projectAddress">Địa chỉ</label>
+        <input
+          type="text"
+          id="projectAddress"
+          class="form-control"
+          placeholder="Nhập địa chỉ công trình..."
+        />
+      </div>
+
+      <div class="form-group">
+        <label for="mapsLink">Link maps</label>
+        <div class="input-with-btn">
+          <input
+            type="url"
+            id="mapsLink"
+            class="form-control"
+            placeholder="https://maps.google.com/..."
+          />
+          <button type="button" id="openMapsBtn" class="btn-outline">Mở Maps ↗</button>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="quoteLink">Link báo giá</label>
+        <input
+          type="url"
+          id="quoteLink"
+          class="form-control"
+          placeholder="https://..."
+        />
+      </div>
+
+      <div class="form-actions">
+        <a href="projects.html" class="btn-cancel">Hủy</a>
+        <button type="submit" id="submitBtn" class="btn-submit">Lưu công trình</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="attendance.js"></script>
+</body>
+</html>
