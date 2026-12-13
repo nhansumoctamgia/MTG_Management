@@ -1,10 +1,10 @@
 // attendance.js - Toàn bộ logic cho các trang chấm công, thu chi, đơn hàng & tài chính
 
 // Production: 1.0.0
-// const API_URL = 'https://script.google.com/macros/s/AKfycby30C_4X1DFeHjMzAeZcidqOBoHCScbZwxSOM707PE8JRl6r_deVv2ZweTbyK7Nzsn4/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycby30C_4X1DFeHjMzAeZcidqOBoHCScbZwxSOM707PE8JRl6r_deVv2ZweTbyK7Nzsn4/exec';
 
 // Development: 1.0.0
-const API_URL = 'https://script.google.com/macros/s/AKfycby7zLYadUxpI4K24fBOjzxeqDL6eaPTCyc3hNj9F4X8mjpThcZm2dbu4PifAJ1-gTr3vA/exec';
+// const API_URL = 'https://script.google.com/macros/s/AKfycby7zLYadUxpI4K24fBOjzxeqDL6eaPTCyc3hNj9F4X8mjpThcZm2dbu4PifAJ1-gTr3vA/exec';
 const FINANCE_INIT_CACHE_KEY = 'mtg_finance_init_cache_v1';
 const FINANCE_INIT_TTL_MS = 5 * 60 * 1000; // 5 phút
 const CHIEN_ACCOUNT_NAME = 'Quốc Chiến';
