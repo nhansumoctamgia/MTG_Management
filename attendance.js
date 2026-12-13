@@ -3799,6 +3799,549 @@ function initOrderAddPage() {
   loadInitOptions();
 }
 
+// ─── 11. Màn hình Công nợ (debts.html) ──────────────────────────────────────
+
+function initDebtsOverviewPage() {
+  let activeTab = 'suppliers'; // 'suppliers' | 'customers'
+  let summaryData = {
+    total_supplier_debt: 0,
+    total_customer_debt: 0,
+    suppliers: [],
+    customers: []
+  };
+
+  const el = {
+    alert: getEl('debtsAlert'),
+    refreshBtn: getEl('refreshDebtsBtn'),
+    totalSupplier: getEl('totalSupplierDebt'),
+    totalCustomer: getEl('totalCustomerDebt'),
+    tabSuppliers: getEl('tabSuppliersBtn'),
+    tabCustomers: getEl('tabCustomersBtn'),
+    loading: getEl('debtsLoading'),
+    empty: getEl('debtsEmpty'),
+    tableWrap: getEl('debtsTableWrap'),
+    thead: getEl('debtsTableHead'),
+    tbody: getEl('debtsTableBody')
+  };
+
+  function showAlert(type, msg) {
+    if (!el.alert) return;
+    el.alert.className = `alert-box ${type}`;
+    el.alert.textContent = msg;
+  }
+
+  function hideAlert() {
+    if (!el.alert) return;
+    el.alert.className = 'alert-box hidden';
+    el.alert.textContent = '';
+  }
+
+  function renderSummaryCards() {
+    if (el.totalSupplier) {
+      el.totalSupplier.textContent = formatVND(summaryData.total_supplier_debt || 0);
+    }
+    if (el.totalCustomer) {
+      el.totalCustomer.textContent = formatVND(summaryData.total_customer_debt || 0);
+    }
+  }
+
+  function renderTableHeader() {
+    if (!el.thead) return;
+    if (activeTab === 'suppliers') {
+      el.thead.innerHTML = `
+        <tr>
+          <th>Tên nhà cung cấp</th>
+          <th class="num">Tổng công nợ còn lại</th>
+          <th class="col-arrow"></th>
+        </tr>
+      `;
+    } else {
+      el.thead.innerHTML = `
+        <tr>
+          <th>Tên khách hàng</th>
+          <th>Địa chỉ</th>
+          <th class="num">Tổng công nợ</th>
+          <th class="col-arrow"></th>
+        </tr>
+      `;
+    }
+  }
+
+  function getSortedSuppliers(list) {
+    return [...list].sort((a, b) => {
+      const catA = String(a.category || '').trim();
+      const catB = String(b.category || '').trim();
+      // Đưa mục có thể loại lên trước, mục trống thể loại xuống cuối
+      if (!catA && catB) return 1;
+      if (catA && !catB) return -1;
+      const byCat = catA.localeCompare(catB, 'vi', { sensitivity: 'base' });
+      if (byCat !== 0) return byCat;
+      return String(a.name || '').localeCompare(String(b.name || ''), 'vi', { sensitivity: 'base' });
+    });
+  }
+
+  function renderActiveTable() {
+    if (!el.tbody || !el.tableWrap || !el.empty) return;
+
+    renderTableHeader();
+
+    const rawItems = activeTab === 'suppliers'
+      ? (summaryData.suppliers || [])
+      : (summaryData.customers || []);
+
+    const filtered = rawItems.filter((item) => (Number(item.remaining) || 0) !== 0);
+    const items = activeTab === 'suppliers' ? getSortedSuppliers(filtered) : filtered;
+
+    if (items.length === 0) {
+      el.tbody.innerHTML = '';
+      el.tableWrap.classList.add('hidden');
+      el.empty.textContent = activeTab === 'suppliers'
+        ? 'Không có nhà cung cấp nào còn công nợ khác 0.'
+        : 'Không có khách hàng nào còn công nợ khác 0.';
+      el.empty.classList.remove('hidden');
+      return;
+    }
+
+    el.empty.classList.add('hidden');
+    el.tableWrap.classList.remove('hidden');
+
+    if (activeTab === 'suppliers') {
+      el.tbody.innerHTML = items
+        .map((item) => {
+          const remaining = Number(item.remaining) || 0;
+          const amountClass = remaining > 0 ? 'owe' : (remaining < 0 ? 'owe' : 'settled');
+          const targetUrl = `debt-supplier.html?name=${encodeURIComponent(item.name)}&id=${encodeURIComponent(item.id || '')}`;
+
+          return `
+            <tr class="debt-row" data-href="${escapeHtml(targetUrl)}">
+              <td>
+                <div class="debt-name">${escapeHtml(item.name)}</div>
+              </td>
+              <td class="num">
+                <span class="debt-amount ${amountClass}">${formatVND(remaining)}</span>
+              </td>
+              <td class="col-arrow">→</td>
+            </tr>
+          `;
+        })
+        .join('');
+    } else {
+      el.tbody.innerHTML = items
+        .map((item) => {
+          const remaining = Number(item.remaining) || 0;
+          const amountClass = remaining > 0 ? 'receivable' : (remaining < 0 ? 'owe' : 'settled');
+          const addressText = String(item.address || '').trim() || '--';
+          const targetUrl = `debt-customer.html?name=${encodeURIComponent(item.name)}&id=${encodeURIComponent(item.id || '')}`;
+
+          return `
+            <tr class="debt-row" data-href="${escapeHtml(targetUrl)}">
+              <td>
+                <div class="debt-name">${escapeHtml(item.name)}</div>
+              </td>
+              <td>${escapeHtml(addressText)}</td>
+              <td class="num">
+                <span class="debt-amount ${amountClass}">${formatVND(remaining)}</span>
+              </td>
+              <td class="col-arrow">→</td>
+            </tr>
+          `;
+        })
+        .join('');
+    }
+
+    el.tbody.querySelectorAll('tr.debt-row[data-href]').forEach((row) => {
+      row.addEventListener('click', () => {
+        const href = row.getAttribute('data-href');
+        if (href) window.location.href = href;
+      });
+    });
+  }
+
+  function setTab(tabName) {
+    activeTab = tabName === 'customers' ? 'customers' : 'suppliers';
+    el.tabSuppliers?.classList.toggle('active', activeTab === 'suppliers');
+    el.tabCustomers?.classList.toggle('active', activeTab === 'customers');
+    renderActiveTable();
+  }
+
+  async function loadDebtsSummary() {
+    hideAlert();
+    el.loading?.classList.remove('hidden');
+    el.tableWrap?.classList.add('hidden');
+    el.empty?.classList.add('hidden');
+
+    try {
+      const res = await fetch(`${API_URL}?action=getDebtsSummary&_ts=${Date.now()}`, {
+        cache: 'no-store'
+      });
+      const json = await res.json();
+      if (json.status !== 'success') {
+        throw new Error(json.message || 'Không thể tải dữ liệu công nợ.');
+      }
+
+      summaryData = {
+        total_supplier_debt: Number(json.data?.total_supplier_debt) || 0,
+        total_customer_debt: Number(json.data?.total_customer_debt) || 0,
+        suppliers: Array.isArray(json.data?.suppliers) ? json.data.suppliers : [],
+        customers: Array.isArray(json.data?.customers) ? json.data.customers : []
+      };
+
+      renderSummaryCards();
+      renderActiveTable();
+    } catch (err) {
+      console.error('loadDebtsSummary error:', err);
+      showAlert('error', `Lỗi tải công nợ: ${err.message || err}`);
+    } finally {
+      el.loading?.classList.add('hidden');
+    }
+  }
+
+  el.tabSuppliers?.addEventListener('click', () => setTab('suppliers'));
+  el.tabCustomers?.addEventListener('click', () => setTab('customers'));
+  el.refreshBtn?.addEventListener('click', loadDebtsSummary);
+
+  loadDebtsSummary();
+}
+
+// ─── 12. Màn hình Chi tiết nợ Nhà cung cấp (debt-supplier.html) ─────────────
+
+function initSupplierDebtDetailPage() {
+  const params = new URLSearchParams(window.location.search);
+  const supplierNameParam = (params.get('name') || params.get('supplier') || '').trim();
+  const supplierIdParam = (params.get('id') || '').trim();
+
+  let activeTab = 'orders'; // 'orders' | 'payments'
+  let detailData = {
+    supplier: null,
+    orders: [],
+    payments: []
+  };
+
+  const el = {
+    title: getEl('supplierDetailTitle'),
+    subInfo: getEl('supplierSubInfo'),
+    alert: getEl('supplierDetailAlert'),
+    totalOrders: getEl('supplierTotalOrders'),
+    totalPaid: getEl('supplierTotalPaid'),
+    remaining: getEl('supplierRemaining'),
+    tabOrders: getEl('supTabOrdersBtn'),
+    tabPayments: getEl('supTabPaymentsBtn'),
+    loading: getEl('supplierDetailLoading'),
+    empty: getEl('supplierDetailEmpty'),
+    ordersWrap: getEl('supplierOrdersWrap'),
+    ordersBody: getEl('supplierOrdersBody'),
+    paymentsWrap: getEl('supplierPaymentsWrap'),
+    paymentsBody: getEl('supplierPaymentsBody')
+  };
+
+  function showAlert(msg) {
+    if (!el.alert) return;
+    el.alert.className = 'alert-box error';
+    el.alert.textContent = msg;
+  }
+
+  function renderMeta() {
+    const sup = detailData.supplier || {};
+    const displayName = sup.name || supplierNameParam || 'Nhà cung cấp';
+    if (el.title) el.title.textContent = displayName;
+    document.title = `Chi tiết nợ - ${displayName}`;
+
+    const metaParts = [sup.category, sup.address].filter(Boolean);
+    if (el.subInfo) {
+      el.subInfo.textContent = metaParts.length > 0
+        ? metaParts.join(' · ')
+        : 'Chi tiết đơn hàng và lịch sử thanh toán';
+    }
+
+    if (el.totalOrders) el.totalOrders.textContent = formatVND(sup.total_orders || 0);
+    if (el.totalPaid) el.totalPaid.textContent = formatVND(sup.total_paid || 0);
+    if (el.remaining) el.remaining.textContent = formatVND(sup.remaining || 0);
+  }
+
+  function renderActiveTab() {
+    el.ordersWrap?.classList.add('hidden');
+    el.paymentsWrap?.classList.add('hidden');
+    el.empty?.classList.add('hidden');
+
+    if (activeTab === 'orders') {
+      const list = detailData.orders || [];
+      if (list.length === 0) {
+        el.empty.textContent = 'Chưa có đơn hàng nào cho nhà cung cấp này.';
+        el.empty?.classList.remove('hidden');
+        return;
+      }
+      if (el.ordersBody) {
+        el.ordersBody.innerHTML = list
+          .map((o) => {
+            const dateStr = o.order_date ? formatShortDateVN(o.order_date) : '--';
+            const linkHtml = o.invoice_link
+              ? `<a class="invoice-link" href="${escapeHtml(o.invoice_link)}" target="_blank" rel="noopener noreferrer">Xem hóa đơn</a>`
+              : '<span style="color: var(--muted);">--</span>';
+            return `
+              <tr>
+                <td>${escapeHtml(dateStr)}</td>
+                <td>${escapeHtml(o.content || '--')}</td>
+                <td class="num">${formatVND(o.total_amount || 0)}</td>
+                <td>${linkHtml}</td>
+              </tr>
+            `;
+          })
+          .join('');
+      }
+      el.ordersWrap?.classList.remove('hidden');
+    } else {
+      const list = detailData.payments || [];
+      if (list.length === 0) {
+        el.empty.textContent = 'Chưa có lịch sử thanh toán cho nhà cung cấp này.';
+        el.empty?.classList.remove('hidden');
+        return;
+      }
+      if (el.paymentsBody) {
+        el.paymentsBody.innerHTML = list
+          .map((p) => {
+            const dateStr = p.payment_date ? formatShortDateVN(p.payment_date) : '--';
+            return `
+              <tr>
+                <td>${escapeHtml(dateStr)}</td>
+                <td class="num">${formatVND(p.amount || 0)}</td>
+                <td>${escapeHtml(p.account_name || '--')}</td>
+              </tr>
+            `;
+          })
+          .join('');
+      }
+      el.paymentsWrap?.classList.remove('hidden');
+    }
+  }
+
+  function setTab(tabName) {
+    activeTab = tabName === 'payments' ? 'payments' : 'orders';
+    el.tabOrders?.classList.toggle('active', activeTab === 'orders');
+    el.tabPayments?.classList.toggle('active', activeTab === 'payments');
+    renderActiveTab();
+  }
+
+  async function loadDetail() {
+    if (!supplierNameParam && !supplierIdParam) {
+      el.loading?.classList.add('hidden');
+      showAlert('Thiếu thông tin nhà cung cấp trên đường dẫn.');
+      return;
+    }
+
+    try {
+      const query = new URLSearchParams({
+        action: 'getSupplierDebtDetail',
+        name: supplierNameParam,
+        id: supplierIdParam,
+        _ts: String(Date.now())
+      });
+      const res = await fetch(`${API_URL}?${query.toString()}`, { cache: 'no-store' });
+      const json = await res.json();
+      if (json.status !== 'success') {
+        throw new Error(json.message || 'Không thể tải chi tiết nhà cung cấp.');
+      }
+
+      detailData = {
+        supplier: json.data?.supplier || null,
+        orders: Array.isArray(json.data?.orders) ? json.data.orders : [],
+        payments: Array.isArray(json.data?.payments) ? json.data.payments : []
+      };
+
+      renderMeta();
+      renderActiveTab();
+    } catch (err) {
+      console.error('loadSupplierDebtDetail error:', err);
+      showAlert(`Lỗi tải chi tiết: ${err.message || err}`);
+    } finally {
+      el.loading?.classList.add('hidden');
+    }
+  }
+
+  el.tabOrders?.addEventListener('click', () => setTab('orders'));
+  el.tabPayments?.addEventListener('click', () => setTab('payments'));
+
+  loadDetail();
+}
+
+// ─── 13. Màn hình Chi tiết công nợ Khách hàng (debt-customer.html) ───────────
+
+function initCustomerDebtDetailPage() {
+  const params = new URLSearchParams(window.location.search);
+  const customerNameParam = (params.get('name') || params.get('customer') || '').trim();
+  const customerIdParam = (params.get('id') || '').trim();
+
+  const $ = typeof getEl === 'function' ? getEl : (id) => document.getElementById(id);
+  const fmtMoney = typeof formatVND === 'function'
+    ? formatVND
+    : (n) => `${(Number(n) || 0).toLocaleString('vi-VN')} ₫`;
+  const fmtDate = typeof formatShortDateVN === 'function'
+    ? formatShortDateVN
+    : (d) => d || '--';
+  const esc = typeof escapeHtml === 'function'
+    ? escapeHtml
+    : (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+  const endpointUrl = typeof API_URL === 'string' && API_URL ? API_URL : '';
+
+  let activeTab = 'projects'; // 'projects' | 'payments'
+  let detailData = {
+    customer: null,
+    projects: [],
+    payments: []
+  };
+
+  const el = {
+    title: $('customerDetailTitle'),
+    subInfo: $('customerSubInfo'),
+    alert: $('customerDetailAlert'),
+    totalProjects: $('customerTotalProjects'),
+    totalPaid: $('customerTotalPaid'),
+    remaining: $('customerRemaining'),
+    tabProjects: $('cusTabProjectsBtn'),
+    tabPayments: $('cusTabPaymentsBtn'),
+    loading: $('customerDetailLoading'),
+    empty: $('customerDetailEmpty'),
+    projectsWrap: $('customerProjectsWrap'),
+    projectsBody: $('customerProjectsBody'),
+    paymentsWrap: $('customerPaymentsWrap'),
+    paymentsBody: $('customerPaymentsBody')
+  };
+
+  function showAlert(msg) {
+    if (!el.alert) return;
+    el.alert.className = 'alert-box error';
+    el.alert.textContent = msg;
+  }
+
+  function renderMeta() {
+    const cus = detailData.customer || {};
+    const displayName = cus.name || customerNameParam || 'Khách hàng';
+    if (el.title) el.title.textContent = displayName;
+    document.title = `Công nợ KH - ${displayName}`;
+
+    const metaParts = [cus.phone, cus.address].filter(Boolean);
+    if (el.subInfo) {
+      el.subInfo.textContent = metaParts.length > 0
+        ? metaParts.join(' · ')
+        : 'Danh sách công trình và lịch sử thanh toán (Khoản thu)';
+    }
+
+    if (el.totalProjects) el.totalProjects.textContent = fmtMoney(cus.total_projects_value || 0);
+    if (el.totalPaid) el.totalPaid.textContent = fmtMoney(cus.total_paid || 0);
+    if (el.remaining) el.remaining.textContent = fmtMoney(cus.remaining || 0);
+  }
+
+  function renderActiveTab() {
+    el.projectsWrap?.classList.add('hidden');
+    el.paymentsWrap?.classList.add('hidden');
+    el.empty?.classList.add('hidden');
+
+    if (activeTab === 'projects') {
+      const list = detailData.projects || [];
+      if (list.length === 0) {
+        if (el.empty) {
+          el.empty.textContent = 'Khách hàng này chưa có công trình nào.';
+          el.empty.classList.remove('hidden');
+        }
+        return;
+      }
+      if (el.projectsBody) {
+        el.projectsBody.innerHTML = list
+          .map((p) => `
+            <tr>
+              <td>${esc(p.project_name || '--')}</td>
+              <td><span class="status-pill">${esc(p.status || '--')}</span></td>
+              <td class="num">${fmtMoney(p.total_value || 0)}</td>
+            </tr>
+          `)
+          .join('');
+      }
+      el.projectsWrap?.classList.remove('hidden');
+    } else {
+      const list = detailData.payments || [];
+      if (list.length === 0) {
+        if (el.empty) {
+          el.empty.textContent = 'Chưa có lịch sử thanh toán (Khoản thu) cho khách hàng này.';
+          el.empty.classList.remove('hidden');
+        }
+        return;
+      }
+      if (el.paymentsBody) {
+        el.paymentsBody.innerHTML = list
+          .map((inc) => {
+            const dateStr = inc.payment_date ? fmtDate(inc.payment_date) : '--';
+            const desc = [inc.project_name, inc.note].filter(Boolean).join(' · ') || '--';
+            return `
+              <tr>
+                <td>${esc(dateStr)}</td>
+                <td class="num">${fmtMoney(inc.amount || 0)}</td>
+                <td>${esc(desc)}</td>
+                <td>${esc(inc.account_name || '--')}</td>
+              </tr>
+            `;
+          })
+          .join('');
+      }
+      el.paymentsWrap?.classList.remove('hidden');
+    }
+  }
+
+  function setTab(tabName) {
+    activeTab = tabName === 'payments' ? 'payments' : 'projects';
+    el.tabProjects?.classList.toggle('active', activeTab === 'projects');
+    el.tabPayments?.classList.toggle('active', activeTab === 'payments');
+    renderActiveTab();
+  }
+
+  async function loadDetail() {
+    if (!customerNameParam && !customerIdParam) {
+      el.loading?.classList.add('hidden');
+      showAlert('Thiếu thông tin khách hàng trên đường dẫn.');
+      return;
+    }
+
+    if (!endpointUrl) {
+      el.loading?.classList.add('hidden');
+      showAlert('Chưa cấu hình API_URL trong attendance.js.');
+      return;
+    }
+
+    try {
+      const query = new URLSearchParams({
+        action: 'getCustomerDebtDetail',
+        name: customerNameParam,
+        id: customerIdParam,
+        _ts: String(Date.now())
+      });
+      const res = await fetch(`${endpointUrl}?${query.toString()}`, { cache: 'no-store' });
+      const json = await res.json();
+      if (json.status !== 'success') {
+        throw new Error(json.message || 'Không thể tải chi tiết khách hàng.');
+      }
+
+      detailData = {
+        customer: json.data?.customer || null,
+        projects: Array.isArray(json.data?.projects) ? json.data.projects : [],
+        payments: Array.isArray(json.data?.payments) ? json.data.payments : []
+      };
+
+      renderMeta();
+      renderActiveTab();
+    } catch (err) {
+      console.error('loadCustomerDebtDetail error:', err);
+      showAlert(`Lỗi tải chi tiết: ${err.message || err}`);
+    } finally {
+      el.loading?.classList.add('hidden');
+    }
+  }
+
+  el.tabProjects?.addEventListener('click', () => setTab('projects'));
+  el.tabPayments?.addEventListener('click', () => setTab('payments'));
+
+  loadDetail();
+}
+
 // ─── Router: tự nhận biết đang ở trang nào và khởi tạo đúng ─────────────────
 
 (function router() {
@@ -3816,4 +4359,7 @@ function initOrderAddPage() {
   if (getEl('addProjectForm'))   return initProjectAddPage();
   if (getEl('orderTableBody'))     return initOrdersPage();
   if (getEl('createOrderForm'))  return initOrderAddPage();
+  if (getEl('debtsOverviewPage'))      return initDebtsOverviewPage();
+  if (getEl('supplierDebtDetailPage')) return initSupplierDebtDetailPage();
+  if (getEl('customerDebtDetailPage')) return initCustomerDebtDetailPage();
 })();
