@@ -1428,32 +1428,15 @@ function initAccountDetailPage() {
   el.backBtn?.addEventListener('click', () => navigateBack('finance.html'));
   attachCurrencyInput(el.editTxAmount);
 
-  function openEditModal(projectId, rowNumber) {
-    const item = projectsData.find(
-      (p) =>
-        (projectId && String(p.project_id) === String(projectId)) ||
-        (rowNumber && Number(p.row_number) === Number(rowNumber))
-    );
-    if (!item || !el.modal) return;
+  function openEditModal(row) {
+    if (!row || !el.editModal) return;
 
-    el.editId.value = item.project_id || '';
-    el.editRowNumber.value = item.row_number || '';
-    el.editName.value = item.project_name || '';
-
-    setEditProjectStatusValue(item.status);
-
-    populateEditCustomerDropdown(item.customer_name || '');
-    el.editAddress.value = item.address || '';
-    el.editMaps.value = item.maps_link || '';
-    el.editQuote.value = item.quote_link || '';
-
-    const existingHandover = String(item.handover_date || '').slice(0, 10);
-    el.editHandoverDate.value =
-      existingHandover || (el.editStatus.value === 'Đã bàn giao' ? getTodayISO() : '');
-    el.editCancelReason.value = item.cancel_reason || '';
-
-    syncStatusConditionalFields(existingHandover);
-    el.modal.classList.remove('hidden');
+    editingRow = row;
+    el.editTxDate.value = String(row.date || '').slice(0, 10);
+    el.editTxRecipient.value = row.recipient || '';
+    el.editTxAmount.value = Number(row.amount || 0).toLocaleString('vi-VN');
+    el.editTxContent.value = row.content || '';
+    el.editModal.classList.remove('hidden');
   }
 
   function closeEditModal() {
