@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lợi nhuận công trình</title>
+  <style>
+    :root {
+      --bg: #f4f6f9; --card: #fff; --primary: #1a73e8; --success: #059669;
+      --danger: #dc2626; --text: #1f2937; --muted: #6b7280; --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+    .container { max-width: 1200px; margin: 0 auto; padding: 20px; background: var(--card); border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+    .header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+    h1 { margin: 0; font-size: 19px; }
+    .btn { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: #f8fafc; color: var(--text); font-weight: 600; cursor: pointer; text-decoration: none; }
+    .table-wrap {
+      max-height: calc(100vh - 220px); overflow: auto;
+      border: 1px solid var(--border); border-radius: 10px;
+    }
+    .filters {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px; padding: 12px; margin-bottom: 12px;
+      border: 1px solid var(--border); border-radius: 10px; background: #f8fafc;
+    }
+    .filters label { display: block; margin-bottom: 5px; font-size: 12px; font-weight: 700; color: #374151; }
+    .filters select, .filters input {
+      width: 100%; min-width: 0; padding: 8px 10px;
+      border: 1px solid #d1d5db; border-radius: 8px; background: #fff;
+      color: var(--text); font-size: 13px;
+    }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; white-space: nowrap; }
+    th, td { padding: 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { position: sticky; top: 0; z-index: 1; background: #f8fafc; color: #374151; }
+    tbody tr:last-child td { border-bottom: 0; }
+    .num { text-align: right; }
+    .name a { color: var(--primary); font-weight: 700; text-decoration: none; }
+    .name a:hover { text-decoration: underline; }
+    .profit { color: var(--success); font-weight: 700; }
+    .loss { color: var(--danger); font-weight: 700; }
+    .state { padding: 20px 12px; color: var(--muted); text-align: center; }
+    .error { color: #991b1b; background: #fef2f2; border-radius: 8px; }
+    .hidden { display: none; }
+    @media (max-width: 700px) {
+      body { padding: 8px; } .container { padding: 14px; }
+      .header { align-items: flex-start; }
+      .filters { grid-template-columns: 1fr; }
+      .table-wrap { max-height: calc(100vh - 300px); }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <h1>Lợi nhuận công trình</h1>
+      <a class="btn" href="index.html">← Quay lại</a>
+    </header>
+    <div id="projectProfitLoading" class="state">Đang tải dữ liệu lợi nhuận...</div>
+    <div id="projectProfitError" class="state error hidden" role="alert"></div>
+    <div id="projectProfitFilters" class="filters hidden">
+      <div>
+        <label for="projectProfitCustomerFilter">Khách hàng</label>
+        <input id="projectProfitCustomerFilter" type="search" list="projectProfitCustomerSuggestions" placeholder="Tất cả khách hàng..." />
+        <datalist id="projectProfitCustomerSuggestions"></datalist>
+      </div>
+      <div>
+        <label for="projectProfitAddressFilter">Địa chỉ công trình</label>
+        <input id="projectProfitAddressFilter" type="search" list="projectProfitAddressSuggestions" placeholder="Nhập địa chỉ cần lọc..." />
+        <datalist id="projectProfitAddressSuggestions"></datalist>
+      </div>
+      <div>
+        <label for="projectProfitSort">Sắp xếp</label>
+        <select id="projectProfitSort">
+          <option value="">Mặc định</option>
+          <option value="status-asc">Trạng thái (A → Z)</option>
+          <option value="status-desc">Trạng thái (Z → A)</option>
+          <option value="profit-desc">% lợi nhuận (cao → thấp)</option>
+          <option value="profit-asc">% lợi nhuận (thấp → cao)</option>
+        </select>
+      </div>
+    </div>
+    <div id="projectProfitEmpty" class="state hidden">Không có công trình phù hợp bộ lọc.</div>
+    <div id="projectProfitTableWrap" class="table-wrap hidden">
+      <table>
+        <thead>
+          <tr>
+            <th>Tên công trình</th>
+            <th>Trạng thái</th>
+            <th class="num">Giá trị</th>
+            <th class="num">Nguyên vật liệu</th>
+            <th class="num">Nhân công</th>
+            <th class="num">Phát sinh</th>
+            <th class="num">Lợi nhuận</th>
+            <th class="num">% Lợi nhuận</th>
+          </tr>
+        </thead>
+        <tbody id="projectProfitTableBody"></tbody>
+      </table>
+    </div>
+  </main>
+  <script src="attendance.js"></script>
+</body>
+</html>
