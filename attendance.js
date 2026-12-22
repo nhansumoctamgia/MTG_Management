@@ -1,10 +1,10 @@
 // attendance.js - Toàn bộ logic cho các trang chấm công, thu chi, đơn hàng & tài chính
 
 // Production: 1.0.0
-const API_URL = 'https://script.google.com/macros/s/AKfycby30C_4X1DFeHjMzAeZcidqOBoHCScbZwxSOM707PE8JRl6r_deVv2ZweTbyK7Nzsn4/exec';
+// const API_URL = 'https://script.google.com/macros/s/AKfycby30C_4X1DFeHjMzAeZcidqOBoHCScbZwxSOM707PE8JRl6r_deVv2ZweTbyK7Nzsn4/exec';
 
 // Development: 1.0.0
-// const API_URL = 'https://script.google.com/macros/s/AKfycby7zLYadUxpI4K24fBOjzxeqDL6eaPTCyc3hNj9F4X8mjpThcZm2dbu4PifAJ1-gTr3vA/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycby7zLYadUxpI4K24fBOjzxeqDL6eaPTCyc3hNj9F4X8mjpThcZm2dbu4PifAJ1-gTr3vA/exec';
 const FINANCE_INIT_CACHE_KEY = 'mtg_finance_init_cache_v1';
 const FINANCE_INIT_TTL_MS = 5 * 60 * 1000; // 5 phút
 const CHIEN_ACCOUNT_NAME = 'Quốc Chiến';
@@ -2166,6 +2166,213 @@ function initManagementPage() {
   }
 
   loadTotalAccounts();
+}
+
+// ─── Báo cáo lợi nhuận công trình ────────────────────────────────────────────
+
+function initProjectProfitPage() {
+  // API contract: each summary row has project_id, project_name, status, total_value,
+  // material_cost, labor_cost, and other_cost.
+  const el = {
+    loading: getEl('projectProfitLoading'),
+    error: getEl('projectProfitError'),
+    empty: getEl('projectProfitEmpty'),
+    tableWrap: getEl('projectProfitTableWrap'),
+    tbody: getEl('projectProfitTableBody')
+  };
+
+  function getAmount(value) {
+    const amount = Number(value);
+    return Number.isFinite(amount) ? amount : 0;
+  }
+
+  async function loadProjectProfits() {
+    el.loading?.classList.remove('hidden');
+    el.error?.classList.add('hidden');
+    el.empty?.classList.add('hidden');
+    el.tableWrap?.classList.add('hidden');
+
+    try {
+      const response = await fetch(`${API_URL}?action=getProjectProfitSummary&_ts=${Date.now()}`, {
+        cache: 'no-store'
+      });
+      const json = await response.json();
+      if (json.status !== 'success') {
+        throw new Error(json.message || 'Không thể tải dữ liệu lợi nhuận công trình.');
+      }
+
+      const projects = Array.isArray(json.data)
+        ? json.data
+        : Array.isArray(json.data?.projects)
+          ? json.data.projects
+          : null;
+      if (!projects) throw new Error('Dữ liệu lợi nhuận công trình không đúng định dạng.');
+
+      if (projects.length === 0) {
+        el.empty?.classList.remove('hidden');
+        return;
+      }
+
+      el.tbody.innerHTML = projects.map((project) => {
+        const totalValue = getAmount(project.total_value);
+        const materialCost = getAmount(project.material_cost);
+        const laborCost = getAmount(project.labor_cost);
+        const otherCost = getAmount(project.other_cost);
+        const profit = totalValue - materialCost - laborCost - otherCost;
+        const profitPercent = totalValue > 0 ? (profit / totalValue) * 100 : 0;
+        const params = new URLSearchParams();
+        if (project.project_id) params.set('project_id', project.project_id);
+        if (project.project_name) params.set('project_name', project.project_name);
+        const href = `project-profit-detail.html?${params.toString()}`;
+
+        return `
+          <tr>
+            <td class="name"><a href="${escapeHtml(href)}">${escapeHtml(project.project_name || 'Chưa đặt tên')}</a></td>
+            <td>${escapeHtml(project.status || '--')}</td>
+            <td class="num">${formatVND(totalValue)}</td>
+            <td class="num">${formatVND(materialCost)}</td>
+            <td class="num">${formatVND(laborCost)}</td>
+            <td class="num">${formatVND(otherCost)}</td>
+            <td class="num ${profit < 0 ? 'loss' : 'profit'}">${formatVND(profit)}</td>
+            <td class="num ${profit < 0 ? 'loss' : 'profit'}">${profitPercent.toFixed(2)}%</td>
+          </tr>
+        `;
+      }).join('');
+      el.tableWrap?.classList.remove('hidden');
+    } catch (error) {
+      console.error('loadProjectProfits error:', error);
+      if (el.error) {
+        el.error.textContent = `Lỗi tải lợi nhuận công trình: ${error.message || error}`;
+        el.error.classList.remove('hidden');
+      }
+    } finally {
+      el.loading?.classList.add('hidden');
+    }
+  }
+
+  loadProjectProfits();
+}
+
+function initProjectProfitDetailPage() {
+  // API contract: data contains project {project_id, project_name, status, total_value}
+  // and costs [{group: material|labor|other, content, amount, supplier}].
+  const params = new URLSearchParams(window.location.search);
+  const projectId = params.get('project_id') || '';
+  const projectName = params.get('project_name') || '';
+  const groupLabels = {
+    material: 'Nguyên vật liệu',
+    labor: 'Nhân công',
+    other: 'Phát sinh'
+  };
+  const el = {
+    title: getEl('projectProfitDetailTitle'),
+    meta: getEl('projectProfitDetailMeta'),
+    loading: getEl('projectProfitDetailLoading'),
+    error: getEl('projectProfitDetailError'),
+    content: getEl('projectProfitDetailContent'),
+    totalValue: getEl('projectTotalValue'),
+    materialCost: getEl('projectMaterialCost'),
+    laborCost: getEl('projectLaborCost'),
+    otherCost: getEl('projectOtherCost'),
+    grossProfit: getEl('projectGrossProfit'),
+    tables: getEl('projectCostTables')
+  };
+
+  function getAmount(value) {
+    const amount = Number(value);
+    return Number.isFinite(amount) ? amount : 0;
+  }
+
+  async function loadProjectProfitDetail() {
+    if (!projectId && !projectName) {
+      el.loading?.classList.add('hidden');
+      if (el.error) {
+        el.error.textContent = 'Thiếu mã hoặc tên công trình.';
+        el.error.classList.remove('hidden');
+      }
+      return;
+    }
+
+    el.title.textContent = projectName || 'Chi tiết công trình';
+    const query = new URLSearchParams({ action: 'getProjectProfitDetails', _ts: String(Date.now()) });
+    if (projectId) query.set('project_id', projectId);
+    if (projectName) query.set('project_name', projectName);
+
+    try {
+      const response = await fetch(`${API_URL}?${query.toString()}`, { cache: 'no-store' });
+      const json = await response.json();
+      if (json.status !== 'success') {
+        throw new Error(json.message || 'Không thể tải chi tiết lợi nhuận công trình.');
+      }
+
+      const project = json.data?.project;
+      const costs = json.data?.costs;
+      if (!project || !Array.isArray(costs)) {
+        throw new Error('Dữ liệu chi tiết công trình không đúng định dạng.');
+      }
+
+      const totalValue = getAmount(project.total_value);
+      const totals = { material: 0, labor: 0, other: 0 };
+      const groupedCosts = { material: [], labor: [], other: [] };
+      costs.forEach((cost) => {
+        const group = String(cost.group || '').trim().toLowerCase();
+        if (!Object.prototype.hasOwnProperty.call(groupedCosts, group)) return;
+        const item = {
+          content: String(cost.content || ''),
+          amount: getAmount(cost.amount),
+          supplier: String(cost.supplier || '')
+        };
+        groupedCosts[group].push(item);
+        totals[group] += item.amount;
+      });
+      const grossProfit = totalValue - totals.material - totals.labor - totals.other;
+
+      el.title.textContent = project.project_name || projectName || 'Chi tiết công trình';
+      el.meta.textContent = project.status ? `Trạng thái: ${project.status}` : '';
+      el.totalValue.textContent = formatVND(totalValue);
+      el.materialCost.textContent = formatVND(totals.material);
+      el.laborCost.textContent = formatVND(totals.labor);
+      el.otherCost.textContent = formatVND(totals.other);
+      el.grossProfit.textContent = formatVND(grossProfit);
+      el.grossProfit.classList.toggle('loss', grossProfit < 0);
+      el.grossProfit.classList.toggle('profit', grossProfit >= 0);
+
+      el.tables.innerHTML = Object.entries(groupLabels).map(([group, label]) => {
+        const rows = groupedCosts[group];
+        const body = rows.length
+          ? rows.map((item) => `
+              <tr>
+                <td>${escapeHtml(item.content || '--')}</td>
+                <td class="num">${formatVND(item.amount)}</td>
+                <td>${escapeHtml(item.supplier || '--')}</td>
+              </tr>
+            `).join('')
+          : '<tr><td colspan="3" class="empty">Chưa có khoản chi.</td></tr>';
+        return `
+          <section>
+            <h2>${label}</h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Nội dung chi</th><th class="num">Mức chi</th><th>Đơn vị cung cấp</th></tr></thead>
+                <tbody>${body}</tbody>
+              </table>
+            </div>
+          </section>
+        `;
+      }).join('');
+      el.content?.classList.remove('hidden');
+    } catch (error) {
+      console.error('loadProjectProfitDetail error:', error);
+      if (el.error) {
+        el.error.textContent = `Lỗi tải chi tiết công trình: ${error.message || error}`;
+        el.error.classList.remove('hidden');
+      }
+    } finally {
+      el.loading?.classList.add('hidden');
+    }
+  }
+
+  loadProjectProfitDetail();
 }
 
 // ─── 7. Trang Danh sách công trình (projects.html) ──────────────────────────
@@ -4355,6 +4562,8 @@ function initCustomerDebtDetailPage() {
   if (getEl('accountTable'))     return initFinancePage();
   if (getEl('detailTable'))      return initAccountDetailPage();
   if (getEl('transferForm'))     return initTransferPage();
+  if (getEl('projectProfitTableBody')) return initProjectProfitPage();
+  if (getEl('projectProfitDetailPage')) return initProjectProfitDetailPage();
   if (getEl('projectTableBody'))      return initProjectsPage();
   if (getEl('addProjectForm'))   return initProjectAddPage();
   if (getEl('orderTableBody'))     return initOrdersPage();
