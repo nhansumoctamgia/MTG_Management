@@ -20,6 +20,14 @@ function doGet(e) {
       return handleGetOrdersData();
     }
 
+    if (action === 'getProjectProfitSummary') {
+      return handleGetProjectProfitSummary();
+    }
+
+    if (action === 'getProjectProfitDetails') {
+      return handleGetProjectProfitDetails(params);
+    }
+
     // Trả về danh sách tên công trình (trạng thái khác "Hủy") cho dropdown chấm công
     if (action === 'getProjects') {
       return jsonResponse({

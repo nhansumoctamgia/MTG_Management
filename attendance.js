@@ -2172,19 +2172,104 @@ function initManagementPage() {
 
 function initProjectProfitPage() {
   // API contract: each summary row has project_id, project_name, status, total_value,
-  // material_cost, labor_cost, and other_cost.
+  // customer_name, address, material_cost, labor_cost, and other_cost.
   const el = {
     loading: getEl('projectProfitLoading'),
     error: getEl('projectProfitError'),
     empty: getEl('projectProfitEmpty'),
+    filters: getEl('projectProfitFilters'),
+    customerFilter: getEl('projectProfitCustomerFilter'),
+    customerSuggestions: getEl('projectProfitCustomerSuggestions'),
+    addressFilter: getEl('projectProfitAddressFilter'),
+    addressSuggestions: getEl('projectProfitAddressSuggestions'),
+    sort: getEl('projectProfitSort'),
     tableWrap: getEl('projectProfitTableWrap'),
     tbody: getEl('projectProfitTableBody')
   };
+  let projectRows = [];
 
   function getAmount(value) {
     const amount = Number(value);
     return Number.isFinite(amount) ? amount : 0;
   }
+
+  function normalizeFilterText(value) {
+    return String(value || '')
+      .trim()
+      .toLocaleLowerCase('vi')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd');
+  }
+
+  function populateFilterSuggestions() {
+    const customers = [...new Set(
+      projectRows.map((project) => project.customer_name).filter(Boolean)
+    )].sort((a, b) => a.localeCompare(b, 'vi'));
+    const addresses = [...new Set(
+      projectRows.map((project) => project.address).filter(Boolean)
+    )].sort((a, b) => a.localeCompare(b, 'vi'));
+
+    el.customerSuggestions.innerHTML = customers
+      .map((customer) => `<option value="${escapeHtml(customer)}"></option>`)
+      .join('');
+    el.addressSuggestions.innerHTML = addresses
+      .map((address) => `<option value="${escapeHtml(address)}"></option>`)
+      .join('');
+  }
+
+  function renderProjectProfits() {
+    const customerKeyword = normalizeFilterText(el.customerFilter.value);
+    const addressKeyword = normalizeFilterText(el.addressFilter.value);
+    const sortMode = el.sort.value;
+    const filtered = projectRows.filter((project) =>
+      (!customerKeyword || normalizeFilterText(project.customer_name).includes(customerKeyword)) &&
+      (!addressKeyword || normalizeFilterText(project.address).includes(addressKeyword))
+    );
+
+    if (sortMode.startsWith('status-')) {
+      const direction = sortMode === 'status-asc' ? 1 : -1;
+      filtered.sort((a, b) =>
+        direction * a.status.localeCompare(b.status, 'vi', { sensitivity: 'base' })
+      );
+    } else if (sortMode.startsWith('profit-')) {
+      const direction = sortMode === 'profit-desc' ? -1 : 1;
+      filtered.sort((a, b) => direction * (a.profitPercent - b.profitPercent));
+    }
+
+    if (filtered.length === 0) {
+      el.tbody.innerHTML = '';
+      el.tableWrap.classList.add('hidden');
+      el.empty.classList.remove('hidden');
+      return;
+    }
+
+    el.empty.classList.add('hidden');
+    el.tableWrap.classList.remove('hidden');
+    el.tbody.innerHTML = filtered.map((project) => {
+      const params = new URLSearchParams();
+      if (project.project_id) params.set('project_id', project.project_id);
+      if (project.project_name) params.set('project_name', project.project_name);
+      const href = `project-profit-detail.html?${params.toString()}`;
+
+      return `
+        <tr>
+          <td class="name"><a href="${escapeHtml(href)}">${escapeHtml(project.project_name || 'Chưa đặt tên')}</a></td>
+          <td>${escapeHtml(project.status || '--')}</td>
+          <td class="num">${formatVND(project.totalValue)}</td>
+          <td class="num">${formatVND(project.materialCost)}</td>
+          <td class="num">${formatVND(project.laborCost)}</td>
+          <td class="num">${formatVND(project.otherCost)}</td>
+          <td class="num ${project.profit < 0 ? 'loss' : 'profit'}">${formatVND(project.profit)}</td>
+          <td class="num ${project.profit < 0 ? 'loss' : 'profit'}">${project.profitPercent.toFixed(2)}%</td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  el.customerFilter?.addEventListener('input', renderProjectProfits);
+  el.addressFilter?.addEventListener('input', renderProjectProfits);
+  el.sort?.addEventListener('change', renderProjectProfits);
 
   async function loadProjectProfits() {
     el.loading?.classList.remove('hidden');
@@ -2213,32 +2298,29 @@ function initProjectProfitPage() {
         return;
       }
 
-      el.tbody.innerHTML = projects.map((project) => {
+      projectRows = projects.map((project) => {
         const totalValue = getAmount(project.total_value);
         const materialCost = getAmount(project.material_cost);
         const laborCost = getAmount(project.labor_cost);
         const otherCost = getAmount(project.other_cost);
         const profit = totalValue - materialCost - laborCost - otherCost;
-        const profitPercent = totalValue > 0 ? (profit / totalValue) * 100 : 0;
-        const params = new URLSearchParams();
-        if (project.project_id) params.set('project_id', project.project_id);
-        if (project.project_name) params.set('project_name', project.project_name);
-        const href = `project-profit-detail.html?${params.toString()}`;
-
-        return `
-          <tr>
-            <td class="name"><a href="${escapeHtml(href)}">${escapeHtml(project.project_name || 'Chưa đặt tên')}</a></td>
-            <td>${escapeHtml(project.status || '--')}</td>
-            <td class="num">${formatVND(totalValue)}</td>
-            <td class="num">${formatVND(materialCost)}</td>
-            <td class="num">${formatVND(laborCost)}</td>
-            <td class="num">${formatVND(otherCost)}</td>
-            <td class="num ${profit < 0 ? 'loss' : 'profit'}">${formatVND(profit)}</td>
-            <td class="num ${profit < 0 ? 'loss' : 'profit'}">${profitPercent.toFixed(2)}%</td>
-          </tr>
-        `;
-      }).join('');
-      el.tableWrap?.classList.remove('hidden');
+        return {
+          project_id: String(project.project_id || ''),
+          project_name: String(project.project_name || ''),
+          status: String(project.status || ''),
+          customer_name: String(project.customer_name || ''),
+          address: String(project.address || ''),
+          totalValue,
+          materialCost,
+          laborCost,
+          otherCost,
+          profit,
+          profitPercent: totalValue > 0 ? (profit / totalValue) * 100 : 0
+        };
+      });
+      populateFilterSuggestions();
+      el.filters?.classList.remove('hidden');
+      renderProjectProfits();
     } catch (error) {
       console.error('loadProjectProfits error:', error);
       if (el.error) {
