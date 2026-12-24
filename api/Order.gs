@@ -32,7 +32,7 @@ function getOrderInvoiceFolder() {
   return it.hasNext() ? it.next() : DriveApp.createFolder(folderName);
 }
 
-function uploadOrderInvoiceImage(invoiceImage, orderId) {
+function uploadOrderInvoiceImage(invoiceImage, orderId, createdFiles = []) {
   if (!invoiceImage || !invoiceImage.base64) return '';
   const folder = getOrderInvoiceFolder();
   const decoded = Utilities.base64Decode(invoiceImage.base64);
@@ -43,6 +43,7 @@ function uploadOrderInvoiceImage(invoiceImage, orderId) {
     safeName
   );
   const file = folder.createFile(blob);
+  createdFiles.push(file);
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   return file.getUrl();
 }
@@ -142,6 +143,127 @@ function handleInsertOrder(payload) {
       LinkHoaDoan: invoiceLink
     }
   });
+}
+
+function handleInsertOrdersBatch(payload) {
+  const inputOrders = Array.isArray(payload.orders) ? payload.orders : [];
+  if (inputOrders.length === 0) {
+    return jsonResponse({ status: 'error', message: 'Hãy thêm ít nhất một đơn hàng.' });
+  }
+  if (inputOrders.length > 50) {
+    return jsonResponse({ status: 'error', message: 'Mỗi lần chỉ có thể tạo tối đa 50 đơn hàng.' });
+  }
+
+  const todayISO = Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd');
+  const createdByDefault = String(payload.created_by || 'Admin').trim() || 'Admin';
+  const createdAt = typeof formatNowTimestamp === 'function'
+    ? formatNowTimestamp()
+    : Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
+  const validationErrors = [];
+  const orders = inputOrders.map((input, index) => {
+    const order = input && typeof input === 'object' ? input : {};
+    const supplier = String(order.supplier || order.NhaCungCap || '').trim();
+    const content = String(order.order_content || order.NoiDung || '').trim();
+    const amount = parseSheetNumber(order.total_amount ?? order.GiaTri ?? 0);
+    const projectName = String(order.project_name || order.CongTrinh || '').trim();
+    const category = String(order.category || order.PhanLoai || '').trim();
+    const rawOrderDate = String(order.order_date || order.NgayDat || '').trim() || todayISO;
+    const orderDate = formatSheetDateISO(rawOrderDate);
+    const rawDeliveryDate = String(order.delivery_date || order.NgayNhan || '').trim();
+    const deliveryDate = rawDeliveryDate ? formatSheetDateISO(rawDeliveryDate) : '';
+
+    if (!supplier || !content || amount <= 0 || !category || !/^\d{4}-\d{2}-\d{2}$/.test(orderDate)) {
+      validationErrors.push(
+        `Dòng ${index + 1}: cần có nhà cung cấp, nội dung, phân loại, ngày đặt hợp lệ và giá trị lớn hơn 0.`
+      );
+    }
+    if (rawDeliveryDate && !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) {
+      validationErrors.push(`Dòng ${index + 1}: ngày nhận không hợp lệ.`);
+    }
+
+    return {
+      supplier,
+      content,
+      amount,
+      projectName,
+      category,
+      orderDate,
+      deliveryDate,
+      monthYear: formatMonthYear(orderDate),
+      createdBy: String(order.created_by || createdByDefault).trim() || createdByDefault,
+      invoiceImage: order.invoice_image || null
+    };
+  });
+
+  if (validationErrors.length > 0) {
+    return jsonResponse({
+      status: 'error',
+      message: validationErrors.join(' ')
+    });
+  }
+
+  const uploadedFiles = [];
+  try {
+    const timestamp = Date.now();
+    const rows = orders.map((order, index) => {
+      const orderId = `ORD_${timestamp}_${index + 1}`;
+      const invoiceLink = order.invoiceImage?.base64
+        ? uploadOrderInvoiceImage(order.invoiceImage, orderId, uploadedFiles)
+        : '';
+      return [
+        orderId,
+        order.orderDate,
+        order.deliveryDate,
+        order.monthYear,
+        order.supplier,
+        order.content,
+        order.amount,
+        order.projectName,
+        order.category,
+        invoiceLink,
+        order.createdBy,
+        createdAt
+      ];
+    });
+
+    const sheet = getOrCreateOrdersSheet();
+    const firstNewRow = sheet.getLastRow() + 1;
+    sheet.getRange(firstNewRow, 1, rows.length, ORDER_HEADERS.length).setValues(rows);
+
+    const recipientSyncErrors = [];
+    if (typeof ensureRecipientInUsers === 'function') {
+      const recipients = new Map();
+      orders.forEach((order) => recipients.set(order.supplier.toLowerCase(), order));
+      recipients.forEach((order) => {
+        try {
+          ensureRecipientInUsers(order.supplier, { category: order.category });
+        } catch (error) {
+          console.error(`Không đồng bộ được nhà cung cấp "${order.supplier}":`, error);
+          recipientSyncErrors.push(order.supplier);
+        }
+      });
+    }
+
+    return jsonResponse({
+      status: 'success',
+      message: recipientSyncErrors.length > 0
+        ? `Đã lưu ${orders.length} đơn hàng, nhưng chưa đồng bộ được nhà cung cấp: ${recipientSyncErrors.join(', ')}.`
+        : `Đã tạo ${orders.length} đơn hàng thành công!`,
+      data: {
+        count: orders.length,
+        ids: orders.map((_, index) => `ORD_${timestamp}_${index + 1}`)
+      }
+    });
+  } catch (error) {
+    uploadedFiles.forEach((file) => {
+      try {
+        file.setTrashed(true);
+      } catch (cleanupError) {
+        console.error('Không thể dọn ảnh hóa đơn khi lưu đơn hàng hàng loạt thất bại:', cleanupError);
+      }
+    });
+    throw error;
+  }
 }
 
 function handleUpdateOrder(payload) {
