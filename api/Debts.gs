@@ -278,6 +278,16 @@ function getCustomersDebtList() {
 function handleGetDebtsSummary() {
   const allSuppliers = getSuppliersDebtList();
   const allCustomers = getCustomersDebtList();
+  const accounts = getAccountBalancesData();
+  const projectRows = getSheetRecords(SHEET_PROJECTS).map((row) => ({
+    project_id: String(row.project_id || row.id || '').trim(),
+    project_name: String(row.project_name || row['tên công trình'] || row.name || '').trim(),
+    status: String(row.status || row['trạng thái'] || '').trim(),
+    remaining: parseSheetNumber(row.chiphiconlai ?? row['chi phí còn lại'] ?? 0)
+  }));
+  const plannedExpenses = projectRows.filter(
+    (project) => project.project_name && project.remaining !== 0
+  );
 
   const suppliers = allSuppliers.filter((s) => (Number(s.remaining) || 0) !== 0);
   const customers = allCustomers.filter((c) => (Number(c.remaining) || 0) !== 0);
@@ -285,14 +295,23 @@ function handleGetDebtsSummary() {
   // Tổng toàn bộ danh sách (kể cả mục còn lại bằng 0)
   const totalSupplierDebt = allSuppliers.reduce((sum, s) => sum + (Number(s.remaining) || 0), 0);
   const totalCustomerDebt = allCustomers.reduce((sum, c) => sum + (Number(c.remaining) || 0), 0);
+  const totalAccountBalance = accounts.reduce((sum, account) => sum + (Number(account.balance) || 0), 0);
+  const totalPlannedExpense = projectRows.reduce((sum, project) => sum + project.remaining, 0);
+  const totalAssets =
+    totalAccountBalance + totalCustomerDebt - totalSupplierDebt - totalPlannedExpense;
 
   return jsonResponse({
     status: 'success',
     data: {
+      total_account_balance: totalAccountBalance,
       total_supplier_debt: totalSupplierDebt,
       total_customer_debt: totalCustomerDebt,
+      total_planned_expense: totalPlannedExpense,
+      total_assets: totalAssets,
+      accounts,
       suppliers,
-      customers
+      customers,
+      planned_expenses: plannedExpenses
     }
   });
 }

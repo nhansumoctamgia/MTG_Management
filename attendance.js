@@ -4145,21 +4145,31 @@ function initOrderAddPage() {
 // ─── 11. Màn hình Công nợ (debts.html) ──────────────────────────────────────
 
 function initDebtsOverviewPage() {
-  let activeTab = 'suppliers'; // 'suppliers' | 'customers'
+  let activeTab = 'accounts';
   let summaryData = {
+    total_account_balance: 0,
     total_supplier_debt: 0,
     total_customer_debt: 0,
+    total_planned_expense: 0,
+    total_assets: 0,
+    accounts: [],
     suppliers: [],
-    customers: []
+    customers: [],
+    planned_expenses: []
   };
 
   const el = {
     alert: getEl('debtsAlert'),
     refreshBtn: getEl('refreshDebtsBtn'),
+    totalAccountBalance: getEl('totalAccountBalance'),
     totalSupplier: getEl('totalSupplierDebt'),
     totalCustomer: getEl('totalCustomerDebt'),
+    totalPlannedExpense: getEl('totalPlannedExpense'),
+    totalAssets: getEl('totalAssets'),
+    tabAccounts: getEl('tabAccountsBtn'),
     tabSuppliers: getEl('tabSuppliersBtn'),
     tabCustomers: getEl('tabCustomersBtn'),
+    tabPlannedExpenses: getEl('tabPlannedExpensesBtn'),
     loading: getEl('debtsLoading'),
     empty: getEl('debtsEmpty'),
     tableWrap: getEl('debtsTableWrap'),
@@ -4179,23 +4189,47 @@ function initDebtsOverviewPage() {
     el.alert.textContent = '';
   }
 
-  function renderSummaryCards() {
+  function renderSummaryTable() {
+    if (el.totalAccountBalance) {
+      el.totalAccountBalance.textContent = formatVND(summaryData.total_account_balance);
+    }
     if (el.totalSupplier) {
-      el.totalSupplier.textContent = formatVND(summaryData.total_supplier_debt || 0);
+      el.totalSupplier.textContent = formatVND(summaryData.total_supplier_debt);
     }
     if (el.totalCustomer) {
-      el.totalCustomer.textContent = formatVND(summaryData.total_customer_debt || 0);
+      el.totalCustomer.textContent = formatVND(summaryData.total_customer_debt);
+    }
+    if (el.totalPlannedExpense) {
+      el.totalPlannedExpense.textContent = formatVND(summaryData.total_planned_expense);
+    }
+    if (el.totalAssets) {
+      el.totalAssets.textContent = formatVND(summaryData.total_assets);
     }
   }
 
   function renderTableHeader() {
     if (!el.thead) return;
-    if (activeTab === 'suppliers') {
+    if (activeTab === 'accounts') {
+      el.thead.innerHTML = `
+        <tr>
+          <th>Tài khoản</th>
+          <th class="num">Số dư hiện tại</th>
+          <th class="col-arrow"></th>
+        </tr>
+      `;
+    } else if (activeTab === 'suppliers') {
       el.thead.innerHTML = `
         <tr>
           <th>Tên nhà cung cấp</th>
           <th class="num">Tổng công nợ còn lại</th>
           <th class="col-arrow"></th>
+        </tr>
+      `;
+    } else if (activeTab === 'planned-expenses') {
+      el.thead.innerHTML = `
+        <tr>
+          <th>Tên công trình</th>
+          <th class="num">Chi phí còn lại</th>
         </tr>
       `;
     } else {
@@ -4228,19 +4262,29 @@ function initDebtsOverviewPage() {
 
     renderTableHeader();
 
-    const rawItems = activeTab === 'suppliers'
-      ? (summaryData.suppliers || [])
-      : (summaryData.customers || []);
-
-    const filtered = rawItems.filter((item) => (Number(item.remaining) || 0) !== 0);
-    const items = activeTab === 'suppliers' ? getSortedSuppliers(filtered) : filtered;
+    let items;
+    if (activeTab === 'accounts') {
+      items = summaryData.accounts || [];
+    } else if (activeTab === 'suppliers') {
+      items = getSortedSuppliers(
+        (summaryData.suppliers || []).filter((item) => (Number(item.remaining) || 0) !== 0)
+      );
+    } else if (activeTab === 'customers') {
+      items = (summaryData.customers || []).filter((item) => (Number(item.remaining) || 0) !== 0);
+    } else {
+      items = summaryData.planned_expenses || [];
+    }
 
     if (items.length === 0) {
       el.tbody.innerHTML = '';
       el.tableWrap.classList.add('hidden');
-      el.empty.textContent = activeTab === 'suppliers'
-        ? 'Không có nhà cung cấp nào còn công nợ khác 0.'
-        : 'Không có khách hàng nào còn công nợ khác 0.';
+      const emptyMessages = {
+        accounts: 'Không có tài khoản nào.',
+        suppliers: 'Không có nhà cung cấp nào còn công nợ khác 0.',
+        customers: 'Không có khách hàng nào còn công nợ khác 0.',
+        'planned-expenses': 'Không có công trình nào còn chi phí.'
+      };
+      el.empty.textContent = emptyMessages[activeTab];
       el.empty.classList.remove('hidden');
       return;
     }
@@ -4248,7 +4292,22 @@ function initDebtsOverviewPage() {
     el.empty.classList.add('hidden');
     el.tableWrap.classList.remove('hidden');
 
-    if (activeTab === 'suppliers') {
+    if (activeTab === 'accounts') {
+      el.tbody.innerHTML = items
+        .map((item) => {
+          const accountName = String(item.account_name || '').trim();
+          const balance = Number(item.balance) || 0;
+          const targetUrl = `account-detail.html?account_name=${encodeURIComponent(accountName)}`;
+          return `
+            <tr class="debt-row" data-href="${escapeHtml(targetUrl)}">
+              <td><div class="debt-name">${escapeHtml(accountName)}</div></td>
+              <td class="num"><span class="debt-amount ${balance < 0 ? 'owe' : 'receivable'}">${formatVND(balance)}</span></td>
+              <td class="col-arrow">→</td>
+            </tr>
+          `;
+        })
+        .join('');
+    } else if (activeTab === 'suppliers') {
       el.tbody.innerHTML = items
         .map((item) => {
           const remaining = Number(item.remaining) || 0;
@@ -4268,7 +4327,7 @@ function initDebtsOverviewPage() {
           `;
         })
         .join('');
-    } else {
+    } else if (activeTab === 'customers') {
       el.tbody.innerHTML = items
         .map((item) => {
           const remaining = Number(item.remaining) || 0;
@@ -4290,6 +4349,23 @@ function initDebtsOverviewPage() {
           `;
         })
         .join('');
+    } else {
+      el.tbody.innerHTML = items
+        .map((item) => {
+          const remaining = Number(item.remaining) || 0;
+          const projectName = String(item.project_name || '').trim();
+          const status = String(item.status || '').trim();
+          return `
+            <tr>
+              <td>
+                <div class="debt-name">${escapeHtml(projectName)}</div>
+                ${status ? `<div class="debt-sub">${escapeHtml(status)}</div>` : ''}
+              </td>
+              <td class="num"><span class="debt-amount owe">${formatVND(remaining)}</span></td>
+            </tr>
+          `;
+        })
+        .join('');
     }
 
     el.tbody.querySelectorAll('tr.debt-row[data-href]').forEach((row) => {
@@ -4301,9 +4377,13 @@ function initDebtsOverviewPage() {
   }
 
   function setTab(tabName) {
-    activeTab = tabName === 'customers' ? 'customers' : 'suppliers';
+    activeTab = ['accounts', 'customers', 'suppliers', 'planned-expenses'].includes(tabName)
+      ? tabName
+      : 'accounts';
+    el.tabAccounts?.classList.toggle('active', activeTab === 'accounts');
     el.tabSuppliers?.classList.toggle('active', activeTab === 'suppliers');
     el.tabCustomers?.classList.toggle('active', activeTab === 'customers');
+    el.tabPlannedExpenses?.classList.toggle('active', activeTab === 'planned-expenses');
     renderActiveTable();
   }
 
@@ -4323,13 +4403,18 @@ function initDebtsOverviewPage() {
       }
 
       summaryData = {
+        total_account_balance: Number(json.data?.total_account_balance) || 0,
         total_supplier_debt: Number(json.data?.total_supplier_debt) || 0,
         total_customer_debt: Number(json.data?.total_customer_debt) || 0,
+        total_planned_expense: Number(json.data?.total_planned_expense) || 0,
+        total_assets: Number(json.data?.total_assets) || 0,
+        accounts: Array.isArray(json.data?.accounts) ? json.data.accounts : [],
         suppliers: Array.isArray(json.data?.suppliers) ? json.data.suppliers : [],
-        customers: Array.isArray(json.data?.customers) ? json.data.customers : []
+        customers: Array.isArray(json.data?.customers) ? json.data.customers : [],
+        planned_expenses: Array.isArray(json.data?.planned_expenses) ? json.data.planned_expenses : []
       };
 
-      renderSummaryCards();
+      renderSummaryTable();
       renderActiveTable();
     } catch (err) {
       console.error('loadDebtsSummary error:', err);
@@ -4339,8 +4424,10 @@ function initDebtsOverviewPage() {
     }
   }
 
-  el.tabSuppliers?.addEventListener('click', () => setTab('suppliers'));
+  el.tabAccounts?.addEventListener('click', () => setTab('accounts'));
   el.tabCustomers?.addEventListener('click', () => setTab('customers'));
+  el.tabSuppliers?.addEventListener('click', () => setTab('suppliers'));
+  el.tabPlannedExpenses?.addEventListener('click', () => setTab('planned-expenses'));
   el.refreshBtn?.addEventListener('click', loadDebtsSummary);
 
   loadDebtsSummary();
