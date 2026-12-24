@@ -1414,6 +1414,8 @@ function initAccountDetailPage() {
     editTxForm: getEl('editTxForm'),
     editTxDate: getEl('editTxDate'),
     editTxRecipient: getEl('editTxRecipient'),
+    editTxRecipientList: getEl('editTxRecipientList'),
+    editTxRecipientSuggestions: getEl('editTxRecipientSuggestions'),
     editTxAmount: getEl('editTxAmount'),
     editTxContent: getEl('editTxContent'),
     saveEditBtn: getEl('saveEditBtn')
@@ -1422,26 +1424,93 @@ function initAccountDetailPage() {
   let activeTxType = initialType; // 'expense' | 'income'
   let balanceByAccount = {};
   let editingRow = null;
+  const recipientSuggestions = new Set();
   const memoryCache = {}; // { [accountName]: { [filterKey]: { expense: [...], income: [...] } } }
 
   el.accountSelect.disabled = isChienGroup;
   el.backBtn?.addEventListener('click', () => navigateBack('finance.html'));
   attachCurrencyInput(el.editTxAmount);
+  el.editTxRecipient?.addEventListener('focus', showRecipientSuggestions);
+  el.editTxRecipient?.addEventListener('input', showRecipientSuggestions);
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest('.recipient-suggestion-wrap')) {
+      el.editTxRecipientSuggestions?.classList.add('hidden');
+    }
+  });
+
+  function renderRecipientSuggestions(recipients) {
+    (Array.isArray(recipients) ? recipients : []).forEach((item) => {
+      const name = typeof item === 'string' ? item : item?.name;
+      if (name && String(name).trim()) recipientSuggestions.add(String(name).trim());
+    });
+
+    if (el.editTxRecipientList) {
+      el.editTxRecipientList.innerHTML = Array.from(recipientSuggestions)
+        .sort((a, b) => a.localeCompare(b, 'vi'))
+        .map((name) => `<option value="${escapeHtml(name)}"></option>`)
+        .join('');
+    }
+  }
+
+  function showRecipientSuggestions() {
+    if (!el.editTxRecipientSuggestions) return;
+    const keyword = el.editTxRecipient.value.trim().toLocaleLowerCase('vi');
+    const matches = Array.from(recipientSuggestions)
+      .filter((name) => !keyword || name.toLocaleLowerCase('vi').includes(keyword))
+      .sort((a, b) => a.localeCompare(b, 'vi'))
+      .slice(0, 20);
+
+    if (matches.length === 0) {
+      el.editTxRecipientSuggestions.classList.add('hidden');
+      el.editTxRecipientSuggestions.innerHTML = '';
+      return;
+    }
+
+    el.editTxRecipientSuggestions.innerHTML = matches.map((name) => `
+      <button type="button" class="recipient-suggestion-item" data-recipient="${escapeHtml(name)}">
+        ${escapeHtml(name)}
+      </button>
+    `).join('');
+    el.editTxRecipientSuggestions.classList.remove('hidden');
+
+    el.editTxRecipientSuggestions.querySelectorAll('.recipient-suggestion-item').forEach((button) => {
+      button.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+      });
+      button.addEventListener('click', () => {
+        el.editTxRecipient.value = button.dataset.recipient || '';
+        el.editTxRecipientSuggestions.classList.add('hidden');
+      });
+    });
+  }
+
+  async function loadRecipientSuggestions() {
+    try {
+      const json = await fetchFinanceInitData({ forceRefresh: true });
+      renderRecipientSuggestions(json?.data?.recipients || []);
+    } catch {
+      // Không chặn việc sửa giao dịch nếu danh sách suggestion không tải được
+    }
+  }
 
   function openEditModal(row) {
     if (!row || !el.editModal) return;
-
     editingRow = row;
+    if (row.recipient) recipientSuggestions.add(String(row.recipient).trim());
     el.editTxDate.value = String(row.date || '').slice(0, 10);
     el.editTxRecipient.value = row.recipient || '';
-    el.editTxAmount.value = Number(row.amount || 0).toLocaleString('vi-VN');
+    el.editTxAmount.value =
+      Number(row.amount) > 0 ? Number(row.amount).toLocaleString('vi-VN') : '';
     el.editTxContent.value = row.content || '';
     el.editModal.classList.remove('hidden');
+    el.editTxRecipient?.focus();
+    showRecipientSuggestions();
   }
 
   function closeEditModal() {
     editingRow = null;
     el.editModal?.classList.add('hidden');
+    el.editTxRecipientSuggestions?.classList.add('hidden');
     el.editTxForm?.reset();
   }
 
@@ -1677,6 +1746,7 @@ function initAccountDetailPage() {
     filtered.forEach((row) => {
       const amt = Number(row.amount) || 0;
       total += amt;
+      if (row.recipient) recipientSuggestions.add(String(row.recipient).trim());
 
       const tr = document.createElement('tr');
       tr.innerHTML = `
@@ -1871,6 +1941,7 @@ function initAccountDetailPage() {
     try {
       populateMonthOptions();
       setActiveTab(activeTxType);
+      loadRecipientSuggestions();
       await loadAccountsAndBalances();
       await loadDetails();
     } catch {

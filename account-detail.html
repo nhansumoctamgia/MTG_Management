@@ -141,6 +141,20 @@
     .form-field input {
       width: 100%; padding: 9px 10px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px;
     }
+    .recipient-suggestion-wrap { position: relative; }
+    .recipient-suggestions {
+      position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px);
+      max-height: 180px; overflow-y: auto; background: #fff; border: 1px solid #d1d5db;
+      border-radius: 8px; box-shadow: 0 8px 18px rgba(15, 23, 42, 0.12);
+    }
+    .recipient-suggestions.hidden { display: none; }
+    .recipient-suggestion-item {
+      width: 100%; border: none; background: #fff; text-align: left;
+      padding: 9px 10px; cursor: pointer; color: var(--text); font-size: 14px;
+    }
+    .recipient-suggestion-item:hover, .recipient-suggestion-item.active {
+      background: #eff6ff; color: var(--primary);
+    }
     .modal-actions {
       display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;
     }
@@ -238,7 +252,16 @@
         </div>
         <div class="form-field">
           <label for="editTxRecipient">Người nhận / Tài khoản liên quan</label>
-          <input type="text" id="editTxRecipient" />
+          <div class="recipient-suggestion-wrap">
+            <input
+              type="text"
+              id="editTxRecipient"
+              list="editTxRecipientList"
+              autocomplete="off"
+              placeholder="Nhập hoặc chọn người nhận..." />
+            <datalist id="editTxRecipientList"></datalist>
+            <div id="editTxRecipientSuggestions" class="recipient-suggestions hidden"></div>
+          </div>
         </div>
         <div class="form-field">
           <label for="editTxAmount">Mức tiền (₫)</label>
