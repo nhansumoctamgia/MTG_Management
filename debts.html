@@ -34,28 +34,27 @@
     }
     .btn:hover { border-color: var(--primary); color: var(--primary); background: #eff6ff; }
 
-    .summary-grid {
-      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px; margin-bottom: 18px;
+    .summary-wrap {
+      overflow-x: auto; border: 1px solid var(--border); border-radius: 10px;
+      margin-bottom: 18px; background: #fff;
     }
-    @media (max-width: 540px) {
-      .summary-grid { grid-template-columns: 1fr; }
+    .summary-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .summary-table th, .summary-table td {
+      padding: 11px 14px; border-bottom: 1px solid var(--border); text-align: left;
     }
-    .summary-card {
-      border: 1px solid var(--border); border-radius: 10px;
-      padding: 14px 16px; background: #f8fafc;
+    .summary-table th { background: #f8fafc; font-size: 13px; font-weight: 700; }
+    .summary-table th.num, .summary-table td.num {
+      text-align: right; white-space: nowrap; font-weight: 700;
     }
-    .summary-label { font-size: 13px; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
-    .summary-value { font-size: 18px; font-weight: 700; }
-    .summary-value.supplier { color: var(--danger); }
-    .summary-value.customer { color: var(--primary); }
+    .summary-table tbody tr:last-child td { border-bottom: 0; }
+    .summary-table .assets-row td { background: #eff6ff; font-weight: 700; }
 
     .tabs-bar {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
       background: #f1f5f9; padding: 4px; border-radius: 10px; margin-bottom: 14px;
     }
     .tab-btn {
-      padding: 10px 12px; border: 0; border-radius: 8px;
+      padding: 10px 8px; border: 0; border-radius: 8px;
       background: transparent; font-size: 14px; font-weight: 600;
       color: var(--muted); cursor: pointer; transition: all 0.15s ease;
     }
@@ -95,6 +94,10 @@
     .debt-amount.receivable { color: var(--success); }
     .debt-amount.settled { color: var(--muted); }
     .col-arrow { width: 32px; text-align: right; color: var(--muted); font-size: 15px; }
+    @media (max-width: 540px) {
+      .tabs-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .tab-btn { font-size: 13px; }
+    }
 
     .alert-box { padding: 12px 14px; border-radius: 8px; font-size: 13.5px; margin-bottom: 14px; }
     .alert-box.error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
@@ -115,23 +118,36 @@
 
     <div id="debtsAlert" class="alert-box hidden"></div>
 
-    <div class="summary-grid">
-      <div class="summary-card">
-        <div class="summary-label">Tổng nợ nhà cung cấp</div>
-        <div id="totalSupplierDebt" class="summary-value supplier">0 ₫</div>
-      </div>
-      <div class="summary-card">
-        <div class="summary-label">Tổng công nợ khách hàng</div>
-        <div id="totalCustomerDebt" class="summary-value customer">0 ₫</div>
-      </div>
+    <div class="summary-wrap">
+      <table class="summary-table">
+        <thead>
+          <tr>
+            <th>Nội dung</th>
+            <th class="num">Tổng tiền</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>Tổng tiền tài khoản</td><td id="totalAccountBalance" class="num">0 ₫</td></tr>
+          <tr><td>Tổng công nợ khách hàng</td><td id="totalCustomerDebt" class="num">0 ₫</td></tr>
+          <tr><td>Tổng nợ nhà cung cấp</td><td id="totalSupplierDebt" class="num">0 ₫</td></tr>
+          <tr><td>Tổng dự kiến chi</td><td id="totalPlannedExpense" class="num">0 ₫</td></tr>
+          <tr class="assets-row"><td>Tổng tài sản</td><td id="totalAssets" class="num">0 ₫</td></tr>
+        </tbody>
+      </table>
     </div>
 
     <div class="tabs-bar" role="tablist">
-      <button type="button" id="tabSuppliersBtn" class="tab-btn active" data-tab="suppliers" role="tab">
-        Nhà Cung Cấp
+      <button type="button" id="tabAccountsBtn" class="tab-btn active" data-tab="accounts" role="tab">
+        Tài khoản
       </button>
       <button type="button" id="tabCustomersBtn" class="tab-btn" data-tab="customers" role="tab">
-        Khách Hàng
+        Nợ khách hàng
+      </button>
+      <button type="button" id="tabSuppliersBtn" class="tab-btn" data-tab="suppliers" role="tab">
+        Nợ nhà cung cấp
+      </button>
+      <button type="button" id="tabPlannedExpensesBtn" class="tab-btn" data-tab="planned-expenses" role="tab">
+        Dự kiến chi
       </button>
     </div>
 

@@ -1414,6 +1414,8 @@ function initAccountDetailPage() {
     editTxForm: getEl('editTxForm'),
     editTxDate: getEl('editTxDate'),
     editTxRecipient: getEl('editTxRecipient'),
+    editTxRecipientList: getEl('editTxRecipientList'),
+    editTxRecipientSuggestions: getEl('editTxRecipientSuggestions'),
     editTxAmount: getEl('editTxAmount'),
     editTxContent: getEl('editTxContent'),
     saveEditBtn: getEl('saveEditBtn')
@@ -1422,26 +1424,93 @@ function initAccountDetailPage() {
   let activeTxType = initialType; // 'expense' | 'income'
   let balanceByAccount = {};
   let editingRow = null;
+  const recipientSuggestions = new Set();
   const memoryCache = {}; // { [accountName]: { [filterKey]: { expense: [...], income: [...] } } }
 
   el.accountSelect.disabled = isChienGroup;
   el.backBtn?.addEventListener('click', () => navigateBack('finance.html'));
   attachCurrencyInput(el.editTxAmount);
+  el.editTxRecipient?.addEventListener('focus', showRecipientSuggestions);
+  el.editTxRecipient?.addEventListener('input', showRecipientSuggestions);
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest('.recipient-suggestion-wrap')) {
+      el.editTxRecipientSuggestions?.classList.add('hidden');
+    }
+  });
+
+  function renderRecipientSuggestions(recipients) {
+    (Array.isArray(recipients) ? recipients : []).forEach((item) => {
+      const name = typeof item === 'string' ? item : item?.name;
+      if (name && String(name).trim()) recipientSuggestions.add(String(name).trim());
+    });
+
+    if (el.editTxRecipientList) {
+      el.editTxRecipientList.innerHTML = Array.from(recipientSuggestions)
+        .sort((a, b) => a.localeCompare(b, 'vi'))
+        .map((name) => `<option value="${escapeHtml(name)}"></option>`)
+        .join('');
+    }
+  }
+
+  function showRecipientSuggestions() {
+    if (!el.editTxRecipientSuggestions) return;
+    const keyword = el.editTxRecipient.value.trim().toLocaleLowerCase('vi');
+    const matches = Array.from(recipientSuggestions)
+      .filter((name) => !keyword || name.toLocaleLowerCase('vi').includes(keyword))
+      .sort((a, b) => a.localeCompare(b, 'vi'))
+      .slice(0, 20);
+
+    if (matches.length === 0) {
+      el.editTxRecipientSuggestions.classList.add('hidden');
+      el.editTxRecipientSuggestions.innerHTML = '';
+      return;
+    }
+
+    el.editTxRecipientSuggestions.innerHTML = matches.map((name) => `
+      <button type="button" class="recipient-suggestion-item" data-recipient="${escapeHtml(name)}">
+        ${escapeHtml(name)}
+      </button>
+    `).join('');
+    el.editTxRecipientSuggestions.classList.remove('hidden');
+
+    el.editTxRecipientSuggestions.querySelectorAll('.recipient-suggestion-item').forEach((button) => {
+      button.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+      });
+      button.addEventListener('click', () => {
+        el.editTxRecipient.value = button.dataset.recipient || '';
+        el.editTxRecipientSuggestions.classList.add('hidden');
+      });
+    });
+  }
+
+  async function loadRecipientSuggestions() {
+    try {
+      const json = await fetchFinanceInitData({ forceRefresh: true });
+      renderRecipientSuggestions(json?.data?.recipients || []);
+    } catch {
+      // Không chặn việc sửa giao dịch nếu danh sách suggestion không tải được
+    }
+  }
 
   function openEditModal(row) {
     if (!row || !el.editModal) return;
-
     editingRow = row;
+    if (row.recipient) recipientSuggestions.add(String(row.recipient).trim());
     el.editTxDate.value = String(row.date || '').slice(0, 10);
     el.editTxRecipient.value = row.recipient || '';
-    el.editTxAmount.value = Number(row.amount || 0).toLocaleString('vi-VN');
+    el.editTxAmount.value =
+      Number(row.amount) > 0 ? Number(row.amount).toLocaleString('vi-VN') : '';
     el.editTxContent.value = row.content || '';
     el.editModal.classList.remove('hidden');
+    el.editTxRecipient?.focus();
+    showRecipientSuggestions();
   }
 
   function closeEditModal() {
     editingRow = null;
     el.editModal?.classList.add('hidden');
+    el.editTxRecipientSuggestions?.classList.add('hidden');
     el.editTxForm?.reset();
   }
 
@@ -1677,6 +1746,7 @@ function initAccountDetailPage() {
     filtered.forEach((row) => {
       const amt = Number(row.amount) || 0;
       total += amt;
+      if (row.recipient) recipientSuggestions.add(String(row.recipient).trim());
 
       const tr = document.createElement('tr');
       tr.innerHTML = `
@@ -1871,6 +1941,7 @@ function initAccountDetailPage() {
     try {
       populateMonthOptions();
       setActiveTab(activeTxType);
+      loadRecipientSuggestions();
       await loadAccountsAndBalances();
       await loadDetails();
     } catch {
@@ -4071,24 +4142,387 @@ function initOrderAddPage() {
   loadInitOptions();
 }
 
+// ─── Trang Tạo nhiều đơn hàng (order-batch-add.html) ─────────────────────────
+
+function initOrderBatchAddPage() {
+  const maxOrdersPerBatch = 50;
+  const maxPayloadBytes = 8 * 1024 * 1024;
+  const el = {
+    form: getEl('createOrderBatchForm'),
+    status: getEl('orderBatchStatus'),
+    rows: getEl('batchOrderRows'),
+    rowTemplate: getEl('batchOrderRowTemplate'),
+    supplierSuggestions: getEl('batchSupplierSuggestList'),
+    addRowBtn: getEl('addBatchOrderRowBtn'),
+    refreshOptionsBtn: getEl('refreshBatchOptionsBtn'),
+    count: getEl('batchOrderCount'),
+    total: getEl('batchOrderTotal'),
+    empty: getEl('batchOrderEmpty'),
+    submitBtn: getEl('submitOrderBatchBtn')
+  };
+  const invoicePayloadByRow = new WeakMap();
+  const pendingInvoiceReads = new Set();
+  let projectOptions = [];
+  let categoryOptions = [];
+  let optionsLoaded = false;
+
+  function showStatus(type, message) {
+    if (!el.status) return;
+    el.status.className = `status-msg ${type}`;
+    el.status.textContent = message;
+  }
+
+  function hideStatus() {
+    if (!el.status) return;
+    el.status.className = 'status-msg';
+    el.status.textContent = '';
+  }
+
+  function normalizeCategories(rawCategories) {
+    if (!Array.isArray(rawCategories)) return [];
+    const seen = new Set();
+    return rawCategories.reduce((result, item) => {
+      const name = typeof item === 'string'
+        ? item.trim()
+        : String(item?.category_name || item?.name || '').trim();
+      const status = String(item?.status || '').trim().toLowerCase();
+      if (!name || (status && !['active', 'hoạt động', 'enabled'].includes(status))) return result;
+      const key = name.toLocaleLowerCase('vi');
+      if (seen.has(key)) return result;
+      seen.add(key);
+      result.push({ category_name: name });
+      return result;
+    }, []);
+  }
+
+  function populateRowSelects(row) {
+    const projectSelect = row.querySelector('.batch-project');
+    const categorySelect = row.querySelector('.batch-category');
+    const previousProject = projectSelect.value;
+    const previousCategory = categorySelect.value;
+
+    populateSelect(projectSelect, projectOptions, {
+      placeholder: '-- Chọn công trình --',
+      getValue: (project) => typeof project === 'string' ? project : project.project_name || project.name,
+      getLabel: (project) => typeof project === 'string' ? project : project.project_name || project.name,
+      selectedValue: previousProject
+    });
+    populateSelect(categorySelect, categoryOptions, {
+      placeholder: '-- Chọn phân loại --',
+      getValue: (category) => category.category_name,
+      getLabel: (category) => category.category_name,
+      selectedValue: previousCategory
+    });
+  }
+
+  function updateBatchSummary() {
+    const rows = Array.from(el.rows.querySelectorAll('tr'));
+    const total = rows.reduce(
+      (sum, row) => sum + parseVND(row.querySelector('.batch-amount')?.value),
+      0
+    );
+    el.count.textContent = `${rows.length} đơn hàng`;
+    el.total.textContent = formatVND(total);
+    el.empty.classList.toggle('hidden', rows.length > 0);
+    el.addRowBtn.disabled = !optionsLoaded || rows.length >= maxOrdersPerBatch;
+  }
+
+  function compressInvoiceImage(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Không đọc được ảnh hóa đơn.'));
+      reader.onload = (event) => {
+        const image = new Image();
+        image.onerror = () => reject(new Error('Ảnh hóa đơn không hợp lệ.'));
+        image.onload = () => {
+          const scale = Math.min(1, 1200 / image.width);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(image.width * scale));
+          canvas.height = Math.max(1, Math.round(image.height * scale));
+          const context = canvas.getContext('2d');
+          if (!context) {
+            reject(new Error('Trình duyệt không thể xử lý ảnh hóa đơn.'));
+            return;
+          }
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+          resolve({
+            base64: dataUrl.split(',')[1],
+            mimeType: 'image/jpeg',
+            fileName: file.name.replace(/\.[^.]+$/, '') + '.jpg'
+          });
+        };
+        image.src = event.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function addOrderRow() {
+    if (!optionsLoaded) {
+      showStatus('error', 'Hãy tải danh sách công trình và phân loại trước khi nhập đơn.');
+      return;
+    }
+    if (el.rows.querySelectorAll('tr').length >= maxOrdersPerBatch) {
+      showStatus('error', `Mỗi lần chỉ có thể tạo tối đa ${maxOrdersPerBatch} đơn hàng.`);
+      return;
+    }
+
+    const fragment = el.rowTemplate.content.cloneNode(true);
+    const row = fragment.querySelector('tr');
+    const orderDate = row.querySelector('.batch-order-date');
+    const deliveryDate = row.querySelector('.batch-delivery-date');
+    const invoiceInput = row.querySelector('.batch-invoice');
+    const invoicePreview = row.querySelector('.invoice-preview');
+    const invoiceName = row.querySelector('.invoice-name');
+    const removeInvoiceBtn = row.querySelector('.remove-invoice-btn');
+    const today = getTodayISO();
+    let invoiceSelectionVersion = 0;
+
+    populateRowSelects(row);
+    orderDate.value = today;
+    deliveryDate.value = today;
+    attachCurrencyInput(row.querySelector('.batch-amount'));
+
+    let deliveryDateTouched = false;
+    orderDate.addEventListener('change', () => {
+      if (!deliveryDateTouched) deliveryDate.value = orderDate.value;
+    });
+    deliveryDate.addEventListener('change', () => {
+      deliveryDateTouched = true;
+    });
+    row.querySelector('.batch-amount').addEventListener('input', updateBatchSummary);
+    row.querySelector('.remove-row-btn').addEventListener('click', () => {
+      invoiceSelectionVersion += 1;
+      if (row.dataset.invoicePreviewUrl) URL.revokeObjectURL(row.dataset.invoicePreviewUrl);
+      row.remove();
+      updateBatchSummary();
+    });
+    invoiceInput.addEventListener('change', () => {
+      const selectionVersion = ++invoiceSelectionVersion;
+      const file = invoiceInput.files?.[0];
+      if (row.dataset.invoicePreviewUrl) {
+        URL.revokeObjectURL(row.dataset.invoicePreviewUrl);
+        delete row.dataset.invoicePreviewUrl;
+      }
+      row.dataset.invoiceError = '';
+      invoicePayloadByRow.delete(row);
+      invoicePreview.classList.add('hidden');
+      removeInvoiceBtn.classList.add('hidden');
+      invoiceName.textContent = '';
+      if (!file) return;
+      if (!file.type.startsWith('image/')) {
+        row.dataset.invoiceError = 'true';
+        showStatus('error', `Ảnh hóa đơn trong dòng ${Array.from(el.rows.children).indexOf(row) + 1} không đúng định dạng ảnh.`);
+        invoiceInput.value = '';
+        return;
+      }
+
+      const task = compressInvoiceImage(file)
+        .then((payload) => {
+          if (selectionVersion !== invoiceSelectionVersion) return;
+          invoicePayloadByRow.set(row, payload);
+          row.dataset.invoicePreviewUrl = URL.createObjectURL(file);
+          invoicePreview.src = row.dataset.invoicePreviewUrl;
+          invoicePreview.classList.remove('hidden');
+          invoiceName.textContent = file.name;
+          invoiceName.title = file.name;
+          removeInvoiceBtn.classList.remove('hidden');
+        })
+        .catch((error) => {
+          if (selectionVersion !== invoiceSelectionVersion) return;
+          row.dataset.invoiceError = 'true';
+          invoiceInput.value = '';
+          showStatus('error', error.message || 'Không đọc được ảnh hóa đơn.');
+        })
+        .finally(() => pendingInvoiceReads.delete(task));
+      pendingInvoiceReads.add(task);
+    });
+    removeInvoiceBtn.addEventListener('click', () => {
+      invoiceSelectionVersion += 1;
+      invoicePayloadByRow.delete(row);
+      row.dataset.invoiceError = '';
+      if (row.dataset.invoicePreviewUrl) {
+        URL.revokeObjectURL(row.dataset.invoicePreviewUrl);
+        delete row.dataset.invoicePreviewUrl;
+      }
+      invoiceInput.value = '';
+      invoicePreview.removeAttribute('src');
+      invoicePreview.classList.add('hidden');
+      invoiceName.textContent = '';
+      removeInvoiceBtn.classList.add('hidden');
+    });
+
+    el.rows.appendChild(fragment);
+    updateBatchSummary();
+    row.querySelector('.batch-supplier').focus();
+  }
+
+  async function loadBatchOptions({ forceRefresh = false } = {}) {
+    el.refreshOptionsBtn.disabled = true;
+    el.addRowBtn.disabled = true;
+    showStatus('info', 'Đang tải danh sách nhà cung cấp, công trình và phân loại...');
+    try {
+      const json = await fetchFinanceInitData({ forceRefresh });
+      if (json?.status !== 'success' || !json.data) {
+        throw new Error(json?.message || 'Không tải được dữ liệu khởi tạo đơn hàng.');
+      }
+
+      projectOptions = Array.isArray(json.data.projects) ? json.data.projects : [];
+      categoryOptions = normalizeCategories(json.data.order_categories);
+      if (categoryOptions.length === 0) {
+        const response = await fetch(`${API_URL}?action=getOrderCategories&_ts=${Date.now()}`, {
+          cache: 'no-store'
+        });
+        const categoryJson = await response.json();
+        if (categoryJson?.status === 'success') {
+          categoryOptions = normalizeCategories(categoryJson.data);
+        }
+      }
+      if (categoryOptions.length === 0) {
+        throw new Error('Không tìm thấy phân loại đơn hàng để chọn.');
+      }
+
+      if (el.supplierSuggestions) {
+        const recipients = Array.isArray(json.data.recipients) ? json.data.recipients : [];
+        const names = new Set(recipients.map((item) =>
+          String(typeof item === 'string' ? item : item?.name || '').trim()
+        ).filter(Boolean));
+        el.supplierSuggestions.innerHTML = Array.from(names)
+          .map((name) => `<option value="${escapeHtml(name)}"></option>`)
+          .join('');
+      }
+      el.rows.querySelectorAll('tr').forEach(populateRowSelects);
+      optionsLoaded = true;
+      hideStatus();
+      if (el.rows.children.length === 0) addOrderRow();
+      updateBatchSummary();
+    } catch (error) {
+      optionsLoaded = false;
+      showStatus('error', `Không tải được danh sách đơn hàng: ${error.message || error}`);
+    } finally {
+      el.refreshOptionsBtn.disabled = false;
+      updateBatchSummary();
+    }
+  }
+
+  el.addRowBtn.addEventListener('click', addOrderRow);
+  el.refreshOptionsBtn.addEventListener('click', () => {
+    loadBatchOptions({ forceRefresh: true });
+  });
+
+  let isSubmitting = false;
+  el.form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (isSubmitting) return;
+    isSubmitting = true;
+    hideStatus();
+
+    const controls = Array.from(el.form.querySelectorAll('input, select, button'));
+    controls.forEach((control) => { control.disabled = true; });
+    el.submitBtn.textContent = 'Đang chuẩn bị...';
+    let saved = false;
+    try {
+      const rows = Array.from(el.rows.querySelectorAll('tr'));
+      if (rows.length === 0) {
+        throw new Error('Hãy thêm ít nhất một đơn hàng.');
+      }
+      if (rows.length > maxOrdersPerBatch) {
+        throw new Error(`Mỗi lần chỉ có thể tạo tối đa ${maxOrdersPerBatch} đơn hàng.`);
+      }
+
+      await Promise.all(Array.from(pendingInvoiceReads));
+      const invoiceErrorRow = rows.find((row) => row.dataset.invoiceError === 'true');
+      if (invoiceErrorRow) {
+        throw new Error('Vui lòng chọn lại hoặc xóa ảnh hóa đơn không đọc được.');
+      }
+
+      const orders = [];
+      for (const [index, row] of rows.entries()) {
+        const supplier = row.querySelector('.batch-supplier').value.trim();
+        const content = row.querySelector('.batch-content').value.trim();
+        const amount = parseVND(row.querySelector('.batch-amount').value);
+        const category = row.querySelector('.batch-category').value.trim();
+        const orderDate = row.querySelector('.batch-order-date').value;
+        if (!supplier || !content || amount <= 0 || !category || !orderDate) {
+          throw new Error(`Vui lòng nhập đầy đủ nhà cung cấp, nội dung, giá trị (> 0), phân loại và ngày đặt ở dòng ${index + 1}.`);
+        }
+        orders.push({
+          supplier,
+          order_content: content,
+          total_amount: amount,
+          project_name: row.querySelector('.batch-project').value,
+          category,
+          order_date: orderDate,
+          delivery_date: row.querySelector('.batch-delivery-date').value,
+          invoice_image: invoicePayloadByRow.get(row) || null
+        });
+      }
+
+      const payload = {
+        action: 'insertOrdersBatch',
+        orders,
+        created_by: getCurrentUserName()
+      };
+      if (new Blob([JSON.stringify(payload)]).size > maxPayloadBytes) {
+        throw new Error('Dữ liệu ảnh đính kèm vượt quá 8 MB. Hãy chia đơn hàng thành nhiều lần lưu.');
+      }
+
+      el.submitBtn.textContent = 'Đang lưu các đơn hàng...';
+      const json = await postJson(payload);
+      if (json.status !== 'success') {
+        throw new Error(json.message || 'Không thể lưu các đơn hàng.');
+      }
+      saved = true;
+      try { sessionStorage.removeItem(FINANCE_INIT_CACHE_KEY); } catch {}
+      showStatus('success', json.message || `Đã tạo ${orders.length} đơn hàng thành công.`);
+      setTimeout(() => {
+        window.location.href = 'orders.html';
+      }, 900);
+    } catch (error) {
+      console.error('insertOrdersBatch error:', error);
+      showStatus('error', `Không thể lưu đơn hàng: ${error.message || error}`);
+    } finally {
+      isSubmitting = false;
+      if (!saved) {
+        controls.forEach((control) => { control.disabled = false; });
+        el.submitBtn.textContent = 'Lưu tất cả đơn hàng';
+        updateBatchSummary();
+      }
+    }
+  });
+
+  loadBatchOptions();
+}
+
 // ─── 11. Màn hình Công nợ (debts.html) ──────────────────────────────────────
 
 function initDebtsOverviewPage() {
-  let activeTab = 'suppliers'; // 'suppliers' | 'customers'
+  let activeTab = 'accounts';
   let summaryData = {
+    total_account_balance: 0,
     total_supplier_debt: 0,
     total_customer_debt: 0,
+    total_planned_expense: 0,
+    total_assets: 0,
+    accounts: [],
     suppliers: [],
-    customers: []
+    customers: [],
+    planned_expenses: []
   };
 
   const el = {
     alert: getEl('debtsAlert'),
     refreshBtn: getEl('refreshDebtsBtn'),
+    totalAccountBalance: getEl('totalAccountBalance'),
     totalSupplier: getEl('totalSupplierDebt'),
     totalCustomer: getEl('totalCustomerDebt'),
+    totalPlannedExpense: getEl('totalPlannedExpense'),
+    totalAssets: getEl('totalAssets'),
+    tabAccounts: getEl('tabAccountsBtn'),
     tabSuppliers: getEl('tabSuppliersBtn'),
     tabCustomers: getEl('tabCustomersBtn'),
+    tabPlannedExpenses: getEl('tabPlannedExpensesBtn'),
     loading: getEl('debtsLoading'),
     empty: getEl('debtsEmpty'),
     tableWrap: getEl('debtsTableWrap'),
@@ -4108,23 +4542,47 @@ function initDebtsOverviewPage() {
     el.alert.textContent = '';
   }
 
-  function renderSummaryCards() {
+  function renderSummaryTable() {
+    if (el.totalAccountBalance) {
+      el.totalAccountBalance.textContent = formatVND(summaryData.total_account_balance);
+    }
     if (el.totalSupplier) {
-      el.totalSupplier.textContent = formatVND(summaryData.total_supplier_debt || 0);
+      el.totalSupplier.textContent = formatVND(summaryData.total_supplier_debt);
     }
     if (el.totalCustomer) {
-      el.totalCustomer.textContent = formatVND(summaryData.total_customer_debt || 0);
+      el.totalCustomer.textContent = formatVND(summaryData.total_customer_debt);
+    }
+    if (el.totalPlannedExpense) {
+      el.totalPlannedExpense.textContent = formatVND(summaryData.total_planned_expense);
+    }
+    if (el.totalAssets) {
+      el.totalAssets.textContent = formatVND(summaryData.total_assets);
     }
   }
 
   function renderTableHeader() {
     if (!el.thead) return;
-    if (activeTab === 'suppliers') {
+    if (activeTab === 'accounts') {
+      el.thead.innerHTML = `
+        <tr>
+          <th>Tài khoản</th>
+          <th class="num">Số dư hiện tại</th>
+          <th class="col-arrow"></th>
+        </tr>
+      `;
+    } else if (activeTab === 'suppliers') {
       el.thead.innerHTML = `
         <tr>
           <th>Tên nhà cung cấp</th>
           <th class="num">Tổng công nợ còn lại</th>
           <th class="col-arrow"></th>
+        </tr>
+      `;
+    } else if (activeTab === 'planned-expenses') {
+      el.thead.innerHTML = `
+        <tr>
+          <th>Tên công trình</th>
+          <th class="num">Chi phí còn lại</th>
         </tr>
       `;
     } else {
@@ -4157,19 +4615,29 @@ function initDebtsOverviewPage() {
 
     renderTableHeader();
 
-    const rawItems = activeTab === 'suppliers'
-      ? (summaryData.suppliers || [])
-      : (summaryData.customers || []);
-
-    const filtered = rawItems.filter((item) => (Number(item.remaining) || 0) !== 0);
-    const items = activeTab === 'suppliers' ? getSortedSuppliers(filtered) : filtered;
+    let items;
+    if (activeTab === 'accounts') {
+      items = summaryData.accounts || [];
+    } else if (activeTab === 'suppliers') {
+      items = getSortedSuppliers(
+        (summaryData.suppliers || []).filter((item) => (Number(item.remaining) || 0) !== 0)
+      );
+    } else if (activeTab === 'customers') {
+      items = (summaryData.customers || []).filter((item) => (Number(item.remaining) || 0) !== 0);
+    } else {
+      items = summaryData.planned_expenses || [];
+    }
 
     if (items.length === 0) {
       el.tbody.innerHTML = '';
       el.tableWrap.classList.add('hidden');
-      el.empty.textContent = activeTab === 'suppliers'
-        ? 'Không có nhà cung cấp nào còn công nợ khác 0.'
-        : 'Không có khách hàng nào còn công nợ khác 0.';
+      const emptyMessages = {
+        accounts: 'Không có tài khoản nào.',
+        suppliers: 'Không có nhà cung cấp nào còn công nợ khác 0.',
+        customers: 'Không có khách hàng nào còn công nợ khác 0.',
+        'planned-expenses': 'Không có công trình nào còn chi phí.'
+      };
+      el.empty.textContent = emptyMessages[activeTab];
       el.empty.classList.remove('hidden');
       return;
     }
@@ -4177,7 +4645,22 @@ function initDebtsOverviewPage() {
     el.empty.classList.add('hidden');
     el.tableWrap.classList.remove('hidden');
 
-    if (activeTab === 'suppliers') {
+    if (activeTab === 'accounts') {
+      el.tbody.innerHTML = items
+        .map((item) => {
+          const accountName = String(item.account_name || '').trim();
+          const balance = Number(item.balance) || 0;
+          const targetUrl = `account-detail.html?account_name=${encodeURIComponent(accountName)}`;
+          return `
+            <tr class="debt-row" data-href="${escapeHtml(targetUrl)}">
+              <td><div class="debt-name">${escapeHtml(accountName)}</div></td>
+              <td class="num"><span class="debt-amount ${balance < 0 ? 'owe' : 'receivable'}">${formatVND(balance)}</span></td>
+              <td class="col-arrow">→</td>
+            </tr>
+          `;
+        })
+        .join('');
+    } else if (activeTab === 'suppliers') {
       el.tbody.innerHTML = items
         .map((item) => {
           const remaining = Number(item.remaining) || 0;
@@ -4197,7 +4680,7 @@ function initDebtsOverviewPage() {
           `;
         })
         .join('');
-    } else {
+    } else if (activeTab === 'customers') {
       el.tbody.innerHTML = items
         .map((item) => {
           const remaining = Number(item.remaining) || 0;
@@ -4219,6 +4702,23 @@ function initDebtsOverviewPage() {
           `;
         })
         .join('');
+    } else {
+      el.tbody.innerHTML = items
+        .map((item) => {
+          const remaining = Number(item.remaining) || 0;
+          const projectName = String(item.project_name || '').trim();
+          const status = String(item.status || '').trim();
+          return `
+            <tr>
+              <td>
+                <div class="debt-name">${escapeHtml(projectName)}</div>
+                ${status ? `<div class="debt-sub">${escapeHtml(status)}</div>` : ''}
+              </td>
+              <td class="num"><span class="debt-amount owe">${formatVND(remaining)}</span></td>
+            </tr>
+          `;
+        })
+        .join('');
     }
 
     el.tbody.querySelectorAll('tr.debt-row[data-href]').forEach((row) => {
@@ -4230,9 +4730,13 @@ function initDebtsOverviewPage() {
   }
 
   function setTab(tabName) {
-    activeTab = tabName === 'customers' ? 'customers' : 'suppliers';
+    activeTab = ['accounts', 'customers', 'suppliers', 'planned-expenses'].includes(tabName)
+      ? tabName
+      : 'accounts';
+    el.tabAccounts?.classList.toggle('active', activeTab === 'accounts');
     el.tabSuppliers?.classList.toggle('active', activeTab === 'suppliers');
     el.tabCustomers?.classList.toggle('active', activeTab === 'customers');
+    el.tabPlannedExpenses?.classList.toggle('active', activeTab === 'planned-expenses');
     renderActiveTable();
   }
 
@@ -4252,13 +4756,18 @@ function initDebtsOverviewPage() {
       }
 
       summaryData = {
+        total_account_balance: Number(json.data?.total_account_balance) || 0,
         total_supplier_debt: Number(json.data?.total_supplier_debt) || 0,
         total_customer_debt: Number(json.data?.total_customer_debt) || 0,
+        total_planned_expense: Number(json.data?.total_planned_expense) || 0,
+        total_assets: Number(json.data?.total_assets) || 0,
+        accounts: Array.isArray(json.data?.accounts) ? json.data.accounts : [],
         suppliers: Array.isArray(json.data?.suppliers) ? json.data.suppliers : [],
-        customers: Array.isArray(json.data?.customers) ? json.data.customers : []
+        customers: Array.isArray(json.data?.customers) ? json.data.customers : [],
+        planned_expenses: Array.isArray(json.data?.planned_expenses) ? json.data.planned_expenses : []
       };
 
-      renderSummaryCards();
+      renderSummaryTable();
       renderActiveTable();
     } catch (err) {
       console.error('loadDebtsSummary error:', err);
@@ -4268,8 +4777,10 @@ function initDebtsOverviewPage() {
     }
   }
 
-  el.tabSuppliers?.addEventListener('click', () => setTab('suppliers'));
+  el.tabAccounts?.addEventListener('click', () => setTab('accounts'));
   el.tabCustomers?.addEventListener('click', () => setTab('customers'));
+  el.tabSuppliers?.addEventListener('click', () => setTab('suppliers'));
+  el.tabPlannedExpenses?.addEventListener('click', () => setTab('planned-expenses'));
   el.refreshBtn?.addEventListener('click', loadDebtsSummary);
 
   loadDebtsSummary();
@@ -4632,6 +5143,7 @@ function initCustomerDebtDetailPage() {
   if (getEl('projectTableBody'))      return initProjectsPage();
   if (getEl('addProjectForm'))   return initProjectAddPage();
   if (getEl('orderTableBody'))     return initOrdersPage();
+  if (getEl('createOrderBatchForm')) return initOrderBatchAddPage();
   if (getEl('createOrderForm'))  return initOrderAddPage();
   if (getEl('debtsOverviewPage'))      return initDebtsOverviewPage();
   if (getEl('supplierDebtDetailPage')) return initSupplierDebtDetailPage();

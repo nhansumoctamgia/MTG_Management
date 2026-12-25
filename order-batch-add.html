@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tạo nhiều đơn hàng</title>
+  <meta name="theme-color" content="#1a73e8" />
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #fff;
+      --primary: #1a73e8;
+      --primary-hover: #1557b0;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --input-border: #d1d5db;
+      --danger: #dc2626;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 18px; background: var(--bg); color: var(--text); }
+    .container {
+      width: min(1800px, calc(100vw - 36px)); margin: 0 auto; padding: 20px;
+      background: var(--card); border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.06);
+    }
+    .header-bar, .toolbar, .form-actions, .batch-summary {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .header-bar { margin-bottom: 16px; }
+    h1 { margin: 0; font-size: 20px; }
+    .header-actions, .form-actions { display: flex; align-items: center; gap: 8px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 9px 13px; border: 1px solid var(--input-border); border-radius: 8px;
+      background: #f8fafc; color: var(--text); font-size: 13px; font-weight: 650;
+      text-decoration: none; cursor: pointer; white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--primary); color: var(--primary); background: #eff6ff; }
+    .btn-primary { border-color: var(--primary); background: var(--primary); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); color: #fff; }
+    .btn:disabled { opacity: .6; cursor: not-allowed; }
+    .status-msg { display: none; padding: 11px 13px; margin-bottom: 14px; border-radius: 8px; font-size: 13.5px; }
+    .status-msg.info { display: block; background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; }
+    .status-msg.success { display: block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+    .status-msg.error { display: block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+    .toolbar { margin-bottom: 10px; }
+    .hint { margin: 0; color: var(--muted); font-size: 13px; }
+    .batch-summary { justify-content: flex-end; color: var(--muted); font-size: 13px; margin: 10px 0 14px; }
+    .batch-summary strong { color: var(--text); font-size: 15px; }
+    .table-wrap {
+      max-height: calc(100vh - 300px); min-height: 260px; overflow: auto;
+      border: 1px solid var(--border); border-radius: 10px;
+    }
+    .batch-table {
+      width: 100%; min-width: 1510px; border-collapse: separate; border-spacing: 0;
+      table-layout: fixed; font-size: 13px;
+    }
+    .batch-table th {
+      position: sticky; top: 0; z-index: 2; padding: 10px 8px;
+      background: #f1f5f9; color: #374151; border-bottom: 1px solid var(--border);
+      text-align: left; white-space: nowrap;
+    }
+    .batch-table td { padding: 7px; border-bottom: 1px solid var(--border); vertical-align: top; background: #fff; }
+    .batch-table tbody tr:last-child td { border-bottom: 0; }
+    .batch-table th:nth-child(1) { width: 170px; }
+    .batch-table th:nth-child(2) { width: 280px; }
+    .batch-table th:nth-child(3) { width: 135px; }
+    .batch-table th:nth-child(4) { width: 180px; }
+    .batch-table th:nth-child(5) { width: 180px; }
+    .batch-table th:nth-child(6), .batch-table th:nth-child(7) { width: 145px; }
+    .batch-table th:nth-child(8) { width: 220px; }
+    .batch-table th:nth-child(9) { width: 76px; text-align: center; }
+    .form-control {
+      width: 100%; min-width: 0; height: 36px; padding: 7px 8px;
+      border: 1px solid var(--input-border); border-radius: 7px; background: #fff;
+      color: var(--text); font-size: 13px;
+    }
+    .form-control:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 2px #dbeafe; }
+    .amount-input { text-align: right; font-variant-numeric: tabular-nums; }
+    .invoice-cell { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 36px; }
+    .invoice-cell input[type="file"] { width: 100%; min-width: 0; font-size: 11px; }
+    .invoice-preview { width: 34px; height: 34px; object-fit: cover; border: 1px solid var(--border); border-radius: 5px; }
+    .invoice-name { max-width: 115px; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+    .remove-invoice-btn, .remove-row-btn {
+      border: 1px solid #fecaca; border-radius: 6px; background: #fff7f7;
+      color: var(--danger); cursor: pointer; font-weight: 700;
+    }
+    .remove-invoice-btn { padding: 4px 7px; font-size: 11px; }
+    .remove-row-btn { width: 32px; height: 32px; font-size: 16px; }
+    .remove-row-btn:hover, .remove-invoice-btn:hover { background: #fee2e2; }
+    .empty-note { padding: 34px 16px; text-align: center; color: var(--muted); }
+    .form-actions {
+      justify-content: flex-end; margin-top: 16px; padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+    .hidden { display: none !important; }
+    @media (max-width: 700px) {
+      body { padding: 8px; }
+      .container { width: calc(100vw - 16px); padding: 14px; }
+      .header-bar { align-items: flex-start; }
+      .header-bar h1 { font-size: 17px; }
+      .table-wrap { max-height: calc(100vh - 330px); }
+      .hint { max-width: 60%; }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="header-bar">
+      <h1>Tạo nhiều đơn hàng</h1>
+      <div class="header-actions">
+        <a href="orders.html" class="btn">← Danh sách đơn hàng</a>
+        <a href="order-add.html" class="btn">Tạo đơn lẻ</a>
+      </div>
+    </header>
+
+    <div id="orderBatchStatus" class="status-msg" role="status" aria-live="polite"></div>
+
+    <form id="createOrderBatchForm">
+      <div class="toolbar">
+        <p class="hint">Nhập từng đơn theo dòng. Tối đa 50 đơn/lần; ảnh được nén tự động. Nếu tổng ảnh vượt 8 MB, hãy lưu theo nhiều đợt.</p>
+        <div class="header-actions">
+          <button type="button" id="refreshBatchOptionsBtn" class="btn">↻ Tải danh sách</button>
+          <button type="button" id="addBatchOrderRowBtn" class="btn" disabled>＋ Thêm dòng</button>
+        </div>
+      </div>
+
+      <datalist id="batchSupplierSuggestList"></datalist>
+      <div class="table-wrap">
+        <table class="batch-table">
+          <thead>
+            <tr>
+              <th>Nhà cung cấp *</th>
+              <th>Nội dung đơn *</th>
+              <th>Giá trị (₫) *</th>
+              <th>Công trình</th>
+              <th>Phân loại *</th>
+              <th>Ngày đặt *</th>
+              <th>Ngày nhận</th>
+              <th>Hóa đơn (ảnh)</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="batchOrderRows"></tbody>
+        </table>
+        <div id="batchOrderEmpty" class="empty-note hidden">Chưa có đơn hàng. Nhấn “Thêm dòng” để bắt đầu.</div>
+      </div>
+
+      <div class="batch-summary">
+        <span id="batchOrderCount">0 đơn hàng</span>
+        <span>Tổng giá trị dự kiến: <strong id="batchOrderTotal">0 ₫</strong></span>
+      </div>
+
+      <div class="form-actions">
+        <a href="orders.html" class="btn">Hủy</a>
+        <button type="submit" id="submitOrderBatchBtn" class="btn btn-primary">Lưu tất cả đơn hàng</button>
+      </div>
+    </form>
+
+    <template id="batchOrderRowTemplate">
+      <tr>
+        <td>
+          <input type="text" class="form-control batch-supplier" list="batchSupplierSuggestList" autocomplete="off" required aria-label="Nhà cung cấp" />
+        </td>
+        <td>
+          <input type="text" class="form-control batch-content" maxlength="300" required aria-label="Nội dung đơn hàng" />
+        </td>
+        <td>
+          <input type="text" class="form-control amount-input batch-amount" inputmode="numeric" placeholder="0" required aria-label="Tổng giá trị" />
+        </td>
+        <td>
+          <select class="form-control batch-project" aria-label="Công trình"></select>
+        </td>
+        <td>
+          <select class="form-control batch-category" required aria-label="Phân loại"></select>
+        </td>
+        <td>
+          <input type="date" class="form-control batch-order-date" required aria-label="Ngày đặt" />
+        </td>
+        <td>
+          <input type="date" class="form-control batch-delivery-date" aria-label="Ngày nhận" />
+        </td>
+        <td>
+          <div class="invoice-cell">
+            <input type="file" class="batch-invoice" accept="image/*" aria-label="Ảnh hóa đơn" />
+            <img class="invoice-preview hidden" alt="Xem trước ảnh hóa đơn" />
+            <span class="invoice-name"></span>
+            <button type="button" class="remove-invoice-btn hidden" aria-label="Xóa ảnh hóa đơn">×</button>
+          </div>
+        </td>
+        <td style="text-align:center">
+          <button type="button" class="remove-row-btn" aria-label="Xóa dòng đơn hàng">×</button>
+        </td>
+      </tr>
+    </template>
+  </main>
+  <script src="attendance.js"></script>
+</body>
+</html>

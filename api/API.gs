@@ -207,6 +207,10 @@ function doPost(e) {
       return handleInsertOrder(payload);
     }
 
+    if (action === 'insertOrdersBatch') {
+      return handleInsertOrdersBatch(payload);
+    }
+
     if (action === 'updateOrder') {
       return handleUpdateOrder(payload);
     }
