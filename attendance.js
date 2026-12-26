@@ -3882,7 +3882,6 @@ function initOrderAddPage() {
   const submitBtn = getEl('submitOrderBtn');
 
   let invoiceImagePayload = null;
-  let deliveryTouched = false;
 
   attachCurrencyInput(totalValueInput);
 
@@ -4019,16 +4018,6 @@ function initOrderAddPage() {
     }
   }
 
-  orderDateInput?.addEventListener('change', () => {
-    if (!deliveryTouched && deliveryDateInput) {
-      deliveryDateInput.value = orderDateInput.value;
-    }
-  });
-
-  deliveryDateInput?.addEventListener('change', () => {
-    deliveryTouched = true;
-  });
-
   invoiceInput?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -4138,7 +4127,6 @@ function initOrderAddPage() {
 
   const today = getTodayISO();
   if (orderDateInput) orderDateInput.value = today;
-  if (deliveryDateInput) deliveryDateInput.value = today;
   loadInitOptions();
 }
 
@@ -4281,16 +4269,8 @@ function initOrderBatchAddPage() {
 
     populateRowSelects(row);
     orderDate.value = today;
-    deliveryDate.value = today;
     attachCurrencyInput(row.querySelector('.batch-amount'));
 
-    let deliveryDateTouched = false;
-    orderDate.addEventListener('change', () => {
-      if (!deliveryDateTouched) deliveryDate.value = orderDate.value;
-    });
-    deliveryDate.addEventListener('change', () => {
-      deliveryDateTouched = true;
-    });
     row.querySelector('.batch-amount').addEventListener('input', updateBatchSummary);
     row.querySelector('.remove-row-btn').addEventListener('click', () => {
       invoiceSelectionVersion += 1;
