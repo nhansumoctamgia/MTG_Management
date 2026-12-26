@@ -4130,6 +4130,233 @@ function initOrderAddPage() {
   loadInitOptions();
 }
 
+// ─── Trang Đơn hàng đang chờ nhận (pending-orders.html) ─────────────────────
+
+function initPendingOrdersPage() {
+  const el = {
+    alert: getEl('pendingOrdersAlert'),
+    loading: getEl('pendingOrdersLoading'),
+    count: getEl('pendingOrdersCount'),
+    tableWrap: getEl('pendingOrdersTableWrap'),
+    tbody: getEl('pendingOrdersTableBody'),
+    empty: getEl('pendingOrdersEmpty'),
+    refreshBtn: getEl('refreshPendingOrdersBtn'),
+    modal: getEl('pendingOrderEditModal'),
+    editForm: getEl('pendingOrderEditForm'),
+    closeEditBtn: getEl('closePendingOrderEditBtn'),
+    cancelEditBtn: getEl('cancelPendingOrderEditBtn'),
+    supplier: getEl('pendingEditSupplier'),
+    category: getEl('pendingEditCategory'),
+    content: getEl('pendingEditContent'),
+    project: getEl('pendingEditProject'),
+    amount: getEl('pendingEditAmount'),
+    orderDate: getEl('pendingEditOrderDate'),
+    deliveryDate: getEl('pendingEditDeliveryDate'),
+    invoiceLink: getEl('pendingEditInvoiceLink'),
+    saveBtn: getEl('savePendingOrderEditBtn')
+  };
+  let pendingOrders = [];
+  let editingOrder = null;
+  let isSubmitting = false;
+
+  attachCurrencyInput(el.amount);
+
+  function showAlert(type, message) {
+    el.alert.className = `alert ${type}`;
+    el.alert.textContent = message;
+    el.alert.classList.remove('hidden');
+  }
+
+  function hideAlert() {
+    el.alert.className = 'alert hidden';
+    el.alert.textContent = '';
+  }
+
+  function normalizeDate(raw) {
+    const value = String(raw || '').trim();
+    const iso = value.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (iso) return iso[1];
+    const vn = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (vn) return `${vn[3]}-${vn[2].padStart(2, '0')}-${vn[1].padStart(2, '0')}`;
+    return '';
+  }
+
+  function normalizeOrders(rawOrders) {
+    if (!Array.isArray(rawOrders)) return [];
+    return rawOrders.map((row, index) => ({
+      id: String(row.id || row.order_id || `ORD_${index + 1}`).trim(),
+      supplier: String(row.NhaCungCap ?? row.supplier ?? '').trim(),
+      content: String(row.NoiDung ?? row.order_content ?? '').trim(),
+      project: String(row.CongTrinh ?? row.project_name ?? '').trim(),
+      category: String(row.PhanLoai ?? row.category ?? '').trim(),
+      amount: Number(row.GiaTri ?? row.total_amount ?? 0) || 0,
+      orderDate: normalizeDate(row.NgayDat ?? row.order_date),
+      deliveryDate: normalizeDate(row.NgayNhan ?? row.delivery_date),
+      invoiceLink: String(row.LinkHoaDoan ?? row.LinkHoaDon ?? row.invoice_link ?? '').trim()
+    })).filter((order) => !order.deliveryDate);
+  }
+
+  function renderOrders() {
+    el.count.textContent = `${pendingOrders.length} đơn hàng đang chờ nhận`;
+    el.tbody.innerHTML = pendingOrders.map((order) => `
+      <tr>
+        <td class="supplier-cell">${escapeHtml(order.supplier || '--')}</td>
+        <td class="content-cell">${escapeHtml(order.content || '--')}</td>
+        <td class="project-cell">${escapeHtml(order.project || '--')}</td>
+        <td class="actions-cell">
+          <div class="row-actions">
+            <button type="button" class="icon-btn edit" data-id="${escapeHtml(order.id)}"
+              title="Chỉnh sửa đơn hàng" aria-label="Chỉnh sửa đơn hàng" ${isSubmitting ? 'disabled' : ''}>✎</button>
+            <button type="button" class="icon-btn delete" data-id="${escapeHtml(order.id)}"
+              title="Xóa đơn hàng" aria-label="Xóa đơn hàng" ${isSubmitting ? 'disabled' : ''}>🗑</button>
+          </div>
+        </td>
+      </tr>
+    `).join('');
+
+    el.tableWrap.classList.toggle('hidden', pendingOrders.length === 0);
+    el.empty.classList.toggle('hidden', pendingOrders.length !== 0);
+    el.tbody.querySelectorAll('.icon-btn.edit').forEach((button) => {
+      button.addEventListener('click', () => openEditModal(button.dataset.id));
+    });
+    el.tbody.querySelectorAll('.icon-btn.delete').forEach((button) => {
+      button.addEventListener('click', () => deleteOrder(button.dataset.id));
+    });
+  }
+
+  async function loadPendingOrders() {
+    hideAlert();
+    el.loading.classList.remove('hidden');
+    el.tableWrap.classList.add('hidden');
+    el.empty.classList.add('hidden');
+    el.refreshBtn.disabled = true;
+    let loaded = false;
+    try {
+      const response = await fetch(`${API_URL}?action=getOrdersData&_ts=${Date.now()}`, {
+        cache: 'no-store'
+      });
+      const json = await response.json();
+      if (json.status !== 'success') {
+        throw new Error(json.message || 'Không thể tải danh sách đơn hàng.');
+      }
+      pendingOrders = normalizeOrders(Array.isArray(json.data) ? json.data : json.data?.orders || []);
+      renderOrders();
+      loaded = true;
+    } catch (error) {
+      pendingOrders = [];
+      renderOrders();
+      showAlert('error', `Lỗi tải đơn hàng: ${error.message || error}`);
+    } finally {
+      el.loading.classList.add('hidden');
+      el.refreshBtn.disabled = false;
+    }
+    return loaded;
+  }
+
+  function openEditModal(orderId) {
+    const order = pendingOrders.find((item) => item.id === orderId);
+    if (!order) return;
+    editingOrder = order;
+    el.supplier.value = order.supplier;
+    el.category.value = order.category;
+    el.content.value = order.content;
+    el.project.value = order.project;
+    el.amount.value = order.amount > 0 ? order.amount.toLocaleString('vi-VN') : '';
+    el.orderDate.value = order.orderDate || getTodayISO();
+    el.deliveryDate.value = order.deliveryDate;
+    el.invoiceLink.value = order.invoiceLink;
+    el.modal.classList.remove('hidden');
+  }
+
+  function closeEditModal() {
+    editingOrder = null;
+    el.modal.classList.add('hidden');
+    el.editForm.reset();
+  }
+
+  async function deleteOrder(orderId) {
+    if (isSubmitting) return;
+    const order = pendingOrders.find((item) => item.id === orderId);
+    if (!order) return;
+    const confirmed = window.confirm(
+      `Bạn có chắc muốn xóa đơn "${order.content || order.id}" của "${order.supplier || 'NCC'}" không?`
+    );
+    if (!confirmed) return;
+
+    isSubmitting = true;
+    renderOrders();
+    try {
+      const result = await postJson({ action: 'deleteOrder', id: order.id });
+      if (result.status !== 'success') {
+        throw new Error(result.message || 'Xóa đơn hàng thất bại.');
+      }
+      if (await loadPendingOrders()) {
+        showAlert('success', result.message || 'Đã xóa đơn hàng thành công.');
+      }
+    } catch (error) {
+      showAlert('error', `Lỗi xóa đơn hàng: ${error.message || error}`);
+    } finally {
+      isSubmitting = false;
+      renderOrders();
+    }
+  }
+
+  el.editForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!editingOrder || isSubmitting) return;
+
+    const amount = parseVND(el.amount.value);
+    const orderDate = el.orderDate.value;
+    if (!el.supplier.value.trim() || !el.content.value.trim() || amount <= 0 || !orderDate) {
+      showAlert('error', 'Vui lòng nhập nhà cung cấp, nội dung, ngày đặt và giá trị lớn hơn 0.');
+      return;
+    }
+
+    isSubmitting = true;
+    el.saveBtn.disabled = true;
+    el.saveBtn.textContent = 'Đang lưu...';
+    try {
+      const monthYear = `${orderDate.slice(5, 7)}/${orderDate.slice(0, 4)}`;
+      const result = await postJson({
+        action: 'updateOrder',
+        id: editingOrder.id,
+        supplier: el.supplier.value.trim(),
+        order_content: el.content.value.trim(),
+        category: el.category.value.trim(),
+        project_name: el.project.value.trim(),
+        total_amount: amount,
+        order_date: orderDate,
+        delivery_date: el.deliveryDate.value,
+        month_year: monthYear,
+        invoice_link: el.invoiceLink.value.trim()
+      });
+      if (result.status !== 'success') {
+        throw new Error(result.message || 'Cập nhật đơn hàng thất bại.');
+      }
+      closeEditModal();
+      if (await loadPendingOrders()) {
+        showAlert('success', result.message || 'Đã cập nhật đơn hàng thành công.');
+      }
+    } catch (error) {
+      showAlert('error', `Lỗi cập nhật đơn hàng: ${error.message || error}`);
+    } finally {
+      isSubmitting = false;
+      el.saveBtn.disabled = false;
+      el.saveBtn.textContent = 'Lưu thay đổi';
+      renderOrders();
+    }
+  });
+
+  el.closeEditBtn.addEventListener('click', closeEditModal);
+  el.cancelEditBtn.addEventListener('click', closeEditModal);
+  el.modal.addEventListener('click', (event) => {
+    if (event.target === el.modal) closeEditModal();
+  });
+  el.refreshBtn.addEventListener('click', loadPendingOrders);
+
+  loadPendingOrders();
+}
+
 // ─── Trang Tạo nhiều đơn hàng (order-batch-add.html) ─────────────────────────
 
 function initOrderBatchAddPage() {
@@ -5122,6 +5349,7 @@ function initCustomerDebtDetailPage() {
   if (getEl('projectProfitDetailPage')) return initProjectProfitDetailPage();
   if (getEl('projectTableBody'))      return initProjectsPage();
   if (getEl('addProjectForm'))   return initProjectAddPage();
+  if (getEl('pendingOrdersTableBody')) return initPendingOrdersPage();
   if (getEl('orderTableBody'))     return initOrdersPage();
   if (getEl('createOrderBatchForm')) return initOrderBatchAddPage();
   if (getEl('createOrderForm'))  return initOrderAddPage();
