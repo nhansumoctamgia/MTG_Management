@@ -311,8 +311,20 @@ function handleUpdateOrder(payload) {
   if (orderDate) sheet.getRange(targetRow, 2).setValue(orderDate);
   sheet.getRange(targetRow, 3).setValue(deliveryDate);
   if (monthYear) sheet.getRange(targetRow, 4).setValue(monthYear);
+  if (Object.prototype.hasOwnProperty.call(payload, 'NhaCungCap') ||
+      Object.prototype.hasOwnProperty.call(payload, 'supplier')) {
+    sheet.getRange(targetRow, 5).setValue(String(payload.NhaCungCap ?? payload.supplier ?? '').trim());
+  }
+  if (Object.prototype.hasOwnProperty.call(payload, 'NoiDung') ||
+      Object.prototype.hasOwnProperty.call(payload, 'order_content')) {
+    sheet.getRange(targetRow, 6).setValue(String(payload.NoiDung ?? payload.order_content ?? '').trim());
+  }
   sheet.getRange(targetRow, 7).setValue(amount);
   sheet.getRange(targetRow, 8).setValue(projectName);
+  if (Object.prototype.hasOwnProperty.call(payload, 'PhanLoai') ||
+      Object.prototype.hasOwnProperty.call(payload, 'category')) {
+    sheet.getRange(targetRow, 9).setValue(String(payload.PhanLoai ?? payload.category ?? '').trim());
+  }
   sheet.getRange(targetRow, 10).setValue(invoiceLink);
 
   return jsonResponse({
