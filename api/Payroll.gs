@@ -5,14 +5,22 @@
  * Hàm này tạo trang "Bảng Lương" và "Cài đặt lương" trong file nhân viên
  * và hẹn giờ chạy đầu mỗi tháng.
  *
- * Cách tính:
- *   Tiền công    = số công x lương ngày (người "Theo công")
- *                  hoặc mức lương cố định tháng, không tính tăng ca (người "Cố định")
- *   Tiền tăng ca = số giờ x (đơn giá tăng ca / số giờ một công)
- *   Xe máy       = số km x đơn giá km
- *   Ô tô         = số ngày có đánh dấu đi ô tô x đơn giá một lượt
- *   Tổng lương   = tiền công + tăng ca + xe máy + ô tô + chi hộ + thưởng - khấu trừ - BHXH
- * Tiền ứng KHÔNG trừ ở đây, vì đã nằm trong khoản chi và được trừ ở công nợ.
+ * Ba trang cài đặt trong file nhân viên:
+ *   "Cài đặt lương"          đơn giá chung, tên trong đơn hàng, BHXH của từng người
+ *   "Mức lương"              mỗi lần đổi lương thêm một dòng, có ngày bắt đầu áp dụng
+ *   "Tăng lương tạm thời"    cộng thêm mỗi ngày công trong một khoảng ngày
+ *
+ * Cách tính (theo mức lương của TỪNG NGÀY, nên đổi lương giữa tháng vẫn đúng):
+ *   Tiền công    = số công x lương ngày ("Theo công"), hoặc lương tháng ("Cố định")
+ *   Tăng tạm thời = số công x số tiền cộng thêm
+ *   Tiền tăng ca = số giờ x lương ngày / số giờ một công x hệ số tăng ca
+ *                  (người "Cố định" chỉ có tăng ca khi đã điền "Lương ngày để tính tăng ca")
+ *   Xe máy       = số km x tiền một km
+ *   Ô tô         = số ngày có đánh dấu đi ô tô x tiền một lượt
+ *   Tổng lương   = các khoản trên + chi hộ + thưởng - khấu trừ - BHXH
+ *   Còn phải trả = tổng lương - âm lương tháng cũ - tiền đã ứng - tiền đã trả (lấy từ Khoản chi)
+ * Đơn hàng lương vẫn ghi đủ TỔNG LƯƠNG: tiền ứng đã nằm trong Khoản chi nên công nợ tự trừ,
+ * ghi số đã trừ ứng vào đơn hàng thì công nợ bị trừ hai lần.
  */
 
 // File nhân viên (chấm công) đi kèm từng file quản lý, chọn theo SPREADSHEET_ID trong Const.gs.
@@ -24,10 +32,24 @@ const PAYROLL_FILES = {
 
 const PAYROLL_SHEET = 'Bảng Lương';
 const PAYROLL_SETTINGS_SHEET = 'Cài đặt lương';
+const PAYROLL_RATES_SHEET = 'Mức lương';
+const PAYROLL_RAISES_SHEET = 'Tăng lương tạm thời';
 const PAYROLL_PENDING = 'Chờ duyệt';
 const PAYROLL_APPROVED = 'Đã duyệt';
 const PAYROLL_DAILY = 'Theo công';
 const PAYROLL_FIXED = 'Cố định';
+const PAYROLL_MIXED = 'Đổi cách tính trong tháng';
+const PAYROLL_ALL = 'Tất cả';
+const PAYROLL_ALL_DAILY = 'Tất cả người theo công';
+const PAYROLL_OT_HEADER = 'Lương ngày để tính tăng ca (chỉ cho người Cố định, để trống = không tăng ca)';
+const PAYROLL_FIRST_DATE = '2026-01-01'; // ngày áp dụng của mức lương ban đầu
+
+const PAYROLL_GENERAL = [
+  ['Số giờ một công', 8, 'Dùng để đổi lương ngày ra lương giờ'],
+  ['Hệ số tăng ca', 2, '1 giờ tăng ca = lương ngày / số giờ một công x hệ số này'],
+  ['Tiền một lượt ô tô', 50000, 'Mỗi ngày có đánh dấu đi ô tô tính một lượt'],
+  ['Tiền một km xe máy', 3000, 'Nhân với số km trong bảng chấm công']
+];
 
 const PAYROLL_COLS = [
   ['id', 'Mã'], ['month', 'Tháng'], ['employee_id', 'Mã NV'], ['employee_name', 'Tên nhân viên'],
@@ -40,12 +62,18 @@ const PAYROLL_COLS = [
   ['insurance', 'BHXH'], ['total', 'Tổng lương'],
   ['missing_days', 'Ngày chưa chấm'], ['warning', 'Cảnh báo'], ['note', 'Ghi chú'],
   ['status', 'Trạng thái'], ['approved_by', 'Người duyệt'], ['approved_at', 'Ngày duyệt'],
-  ['order_id', 'Mã đơn hàng'], ['calculated_at', 'Lần tính gần nhất']
+  ['order_id', 'Mã đơn hàng'], ['calculated_at', 'Lần tính gần nhất'],
+  // Cột mới luôn thêm vào cuối, để bảng lương đã có không bị lệch cột.
+  ['pay_raise', 'Tăng lương tạm thời'], ['work_detail', 'Diễn giải tiền công'],
+  ['raise_detail', 'Diễn giải tăng tạm thời'], ['ot_detail', 'Diễn giải tăng ca'],
+  ['salary_advance', 'Đã ứng lương'], ['after_advance', 'Còn lại sau khi trừ ứng và âm tháng cũ'],
+  ['old_negative', 'Âm lương tháng cũ']
 ];
-const PAYROLL_TEXT_COLS = ['id', 'month', 'employee_id', 'missing_days', 'approved_at', 'order_id', 'calculated_at'];
+const PAYROLL_TEXT_COLS = ['id', 'month', 'employee_id', 'missing_days', 'approved_at', 'order_id', 'calculated_at',
+  'work_detail', 'raise_detail', 'ot_detail'];
 const PAYROLL_MONEY_COLS = [
-  'daily_rate', 'ot_hour_rate', 'km_rate', 'car_rate', 'pay_work', 'pay_ot', 'pay_km', 'pay_car',
-  'advance_paid', 'bonus', 'deduction', 'insurance', 'total'
+  'daily_rate', 'ot_hour_rate', 'km_rate', 'car_rate', 'pay_work', 'pay_ot', 'pay_km', 'pay_car', 'pay_raise',
+  'advance_paid', 'bonus', 'deduction', 'insurance', 'total', 'salary_advance', 'after_advance', 'old_negative'
 ];
 
 // ─── Nối vào API.gs ───────────────────────────────────────────────────────────
@@ -138,8 +166,7 @@ function tinhLuongThangTruoc() {
 function caiDatBangLuong() {
   const ss = payrollFile_();
   payrollSheet_(ss);
-  payrollSettingsSheet_(ss);
-  payrollSyncPeople_(payrollEmployees_(ss), ss);
+  payrollSync_(ss, payrollEmployees_(ss));
   const handler = 'tinhLuongThangTruoc';
   if (!ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === handler)) {
     ScriptApp.newTrigger(handler).timeBased().onMonthDay(1).atHour(6).inTimezone(TIMEZONE).create();
@@ -183,11 +210,13 @@ function payrollMoneyInput_(value, label) {
 
 function payrollSheet_(ss) {
   let sheet = ss.getSheetByName(PAYROLL_SHEET);
-  if (sheet) return sheet;
-  sheet = ss.insertSheet(PAYROLL_SHEET);
+  const isNew = !sheet;
+  if (isNew) sheet = ss.insertSheet(PAYROLL_SHEET);
   if (sheet.getMaxColumns() < PAYROLL_COLS.length) {
     sheet.insertColumnsAfter(sheet.getMaxColumns(), PAYROLL_COLS.length - sheet.getMaxColumns());
   }
+  // Bảng đã có từ bản trước: chỉ bổ sung các cột mới ở cuối.
+  if (!isNew && sheet.getLastColumn() >= PAYROLL_COLS.length) return sheet;
   sheet.getRange(1, 1, 1, PAYROLL_COLS.length).setValues([PAYROLL_COLS.map((c) => c[1])]).setFontWeight('bold');
   sheet.setFrozenRows(1);
   const rows = sheet.getMaxRows() - 1;
@@ -201,7 +230,7 @@ function payrollSheet_(ss) {
 
 function payrollRows_(sheet) {
   if (sheet.getLastRow() < 2) return [];
-  return sheet.getRange(2, 1, sheet.getLastRow() - 1, PAYROLL_COLS.length).getValues()
+  return sheet.getRange(2, 1, sheet.getLastRow() - 1, Math.min(PAYROLL_COLS.length, sheet.getMaxColumns())).getValues()
     .map((values, i) => {
       const row = { row_number: i + 2 };
       PAYROLL_COLS.forEach(([key], c) => {
@@ -239,16 +268,11 @@ function payrollEmployees_(ss) {
     if (i === -1) throw new Error(`Trang Employee thiếu cột ${name}.`);
     return i;
   };
-  const c = {
-    id: col('user_id'), name: col('employee_name'), daily: col('DailyRate'),
-    ot: col('OvertimeRate'), role: col('role'), km: col('KmRate'), status: col('Status')
-  };
+  const c = { id: col('user_id'), name: col('employee_name'), daily: col('DailyRate'), role: col('role'), status: col('Status') };
   return rows.filter((r) => String(r[c.name]).trim() && String(r[c.id]).trim()).map((r) => ({
     id: String(r[c.id]).trim(),
     name: String(r[c.name]).trim(),
-    daily_rate: payrollNumber_(r[c.daily]),
-    ot_rate: payrollNumber_(r[c.ot]),
-    km_rate: payrollNumber_(r[c.km]),
+    daily_rate: payrollNumber_(r[c.daily]), // chỉ dùng để điền mức lương ban đầu
     role: String(r[c.role] || '').trim().toLowerCase(),
     active: String(r[c.status] || 'Active').trim().toLowerCase() === 'active'
   }));
@@ -281,33 +305,132 @@ function payrollAttendance_(ss, month) {
   return byName;
 }
 
-// ─── Trang "Cài đặt lương" ───────────────────────────────────────────────────
+// ─── Các trang cài đặt ───────────────────────────────────────────────────────
 
-function payrollSettingsSheet_(ss) {
-  let sheet = ss.getSheetByName(PAYROLL_SETTINGS_SHEET);
-  if (sheet) return sheet;
-  sheet = ss.insertSheet(PAYROLL_SETTINGS_SHEET);
-  sheet.getRange(1, 1, 3, 3).setValues([
-    ['Mục', 'Giá trị', 'Giải thích'],
-    ['Số giờ một công', 8, 'Đơn giá 1 giờ tăng ca = OvertimeRate chia cho số này'],
-    ['Tiền một lượt ô tô', 50000, 'Mỗi ngày có đánh dấu đi ô tô tính một lượt']
-  ]);
-  sheet.getRange(1, 5, 1, 7).setValues([['Mã NV', 'Tên nhân viên', 'Tên trong đơn hàng', 'Phân loại', 'BHXH trừ mỗi tháng',
-    'Cách tính (Theo công / Cố định)', 'Lương cố định tháng']]);
-  sheet.getRange(1, 1, 1, 11).setFontWeight('bold');
+function payrollNewSheet_(ss, name, headers) {
+  const sheet = ss.insertSheet(name);
+  sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
   sheet.setFrozenRows(1);
   return sheet;
 }
 
-function payrollSettings_(ss) {
+function payrollSettingsSheet_(ss) {
+  let sheet = ss.getSheetByName(PAYROLL_SETTINGS_SHEET);
+  if (!sheet) {
+    sheet = payrollNewSheet_(ss, PAYROLL_SETTINGS_SHEET, ['Mục', 'Giá trị', 'Giải thích', '',
+      'Mã NV', 'Tên nhân viên', 'Tên trong đơn hàng', 'Phân loại', 'BHXH trừ mỗi tháng']);
+  }
+  return sheet;
+}
+
+function payrollRatesSheet_(ss) {
+  let sheet = ss.getSheetByName(PAYROLL_RATES_SHEET);
+  if (sheet) {
+    // Trang tạo từ bản trước chưa có cột F.
+    if (!String(sheet.getRange(1, 6).getValue()).trim()) {
+      sheet.getRange(1, 6).setValue(PAYROLL_OT_HEADER).setFontWeight('bold');
+      sheet.getRange(2, 6, sheet.getMaxRows() - 1, 1).setNumberFormat('#,##0" đ"');
+    }
+    return sheet;
+  }
+  sheet = payrollNewSheet_(ss, PAYROLL_RATES_SHEET,
+    ['Tên nhân viên', 'Cách tính', 'Mức lương (ngày công hoặc tháng)', 'Áp dụng từ ngày', 'Ghi chú', PAYROLL_OT_HEADER]);
+  const rows = sheet.getMaxRows() - 1;
+  const rule = () => SpreadsheetApp.newDataValidation().setAllowInvalid(false);
+  sheet.getRange(2, 1, rows, 1).setDataValidation(rule().requireValueInRange(ss.getSheetByName('Employee').getRange('B2:B'), true).build());
+  sheet.getRange(2, 2, rows, 1).setDataValidation(rule().requireValueInList([PAYROLL_DAILY, PAYROLL_FIXED], true).build());
+  sheet.getRange(2, 3, rows, 1).setNumberFormat('#,##0" đ"');
+  sheet.getRange(2, 6, rows, 1).setNumberFormat('#,##0" đ"');
+  sheet.getRange(2, 4, rows, 1).setNumberFormat('dd/MM/yyyy').setDataValidation(rule().requireDate().build());
+  return sheet;
+}
+
+function payrollRaisesSheet_(ss) {
+  let sheet = ss.getSheetByName(PAYROLL_RAISES_SHEET);
+  if (sheet) return sheet;
+  sheet = payrollNewSheet_(ss, PAYROLL_RAISES_SHEET,
+    ['Áp dụng cho', 'Cộng thêm mỗi ngày công', 'Từ ngày', 'Đến hết ngày', 'Tính vào tăng ca', 'Ghi chú']);
+  const rows = sheet.getMaxRows() - 1;
+  const rule = () => SpreadsheetApp.newDataValidation().setAllowInvalid(false);
+  const names = payrollEmployees_(ss).filter((e) => e.active).map((e) => e.name);
+  // Cho phép gõ tên nhân viên mới chưa có trong danh sách chọn; tên sai sẽ bị báo khi tính lương.
+  sheet.getRange(2, 1, rows, 1).setDataValidation(SpreadsheetApp.newDataValidation().setAllowInvalid(true)
+    .requireValueInList([PAYROLL_ALL, PAYROLL_ALL_DAILY, ...names], true).build());
+  sheet.getRange(2, 2, rows, 1).setNumberFormat('#,##0" đ"');
+  sheet.getRange(2, 3, rows, 2).setNumberFormat('dd/MM/yyyy').setDataValidation(rule().requireDate().build());
+  sheet.getRange(2, 5, rows, 1).setDataValidation(rule().requireValueInList(['Có', 'Không'], true).build());
+  return sheet;
+}
+
+/** Các dòng có dữ liệu, kèm số dòng để báo lỗi. */
+function payrollTable_(sheet, columns) {
+  if (sheet.getLastRow() < 2) return [];
+  return sheet.getRange(2, 1, sheet.getLastRow() - 1, columns).getValues()
+    .map((v, i) => ({ v, where: `Trang "${sheet.getName()}", dòng ${i + 2}` }))
+    .filter(({ v }) => v.some((x) => String(x).trim() !== ''));
+}
+
+function payrollDateCell_(value, where, label) {
+  const date = payrollDate_(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`${where}: "${label}" chưa điền hoặc không phải ngày.`);
+  return date;
+}
+
+/** Mức lương theo tên nhân viên, xếp theo ngày áp dụng. */
+function payrollRates_(ss, names) {
+  const rates = {};
+  payrollTable_(payrollRatesSheet_(ss), 6).forEach(({ v, where }) => {
+    const name = String(v[0]).trim();
+    if (!names.includes(name)) throw new Error(`${where}: không có nhân viên "${name}" trong trang Employee.`);
+    const type = String(v[1]).trim();
+    if (![PAYROLL_DAILY, PAYROLL_FIXED].includes(type)) throw new Error(`${where}: cách tính phải là "Theo công" hoặc "Cố định".`);
+    const amount = payrollNumber_(v[2]);
+    if (amount < 0) throw new Error(`${where}: mức lương không được âm.`);
+    const from = payrollDateCell_(v[3], where, 'Áp dụng từ ngày');
+    const list = (rates[name] = rates[name] || []);
+    if (list.some((x) => x.from === from)) throw new Error(`${where}: ${name} có hai mức lương cùng ngày áp dụng.`);
+    const otDaily = payrollNumber_(v[5]);
+    if (otDaily < 0) throw new Error(`${where}: lương ngày để tính tăng ca không được âm.`);
+    list.push({ type, amount, from, ot_daily: type === PAYROLL_DAILY ? amount : otDaily });
+  });
+  Object.values(rates).forEach((list) => list.sort((a, b) => a.from.localeCompare(b.from)));
+  return rates;
+}
+
+function payrollRaises_(ss, names) {
+  return payrollTable_(payrollRaisesSheet_(ss), 6).map(({ v, where }) => {
+    const target = String(v[0]).trim();
+    if (![PAYROLL_ALL, PAYROLL_ALL_DAILY, ...names].includes(target)) {
+      throw new Error(`${where}: "Áp dụng cho" phải là "${PAYROLL_ALL}", "${PAYROLL_ALL_DAILY}" hoặc tên nhân viên.`);
+    }
+    const amount = payrollNumber_(v[1]);
+    if (amount <= 0) throw new Error(`${where}: số tiền cộng thêm phải lớn hơn 0.`);
+    const from = payrollDateCell_(v[2], where, 'Từ ngày');
+    const to = payrollDateCell_(v[3], where, 'Đến hết ngày');
+    if (to < from) throw new Error(`${where}: "Đến hết ngày" phải sau "Từ ngày".`);
+    const overtime = String(v[4]).trim();
+    if (!['Có', 'Không'].includes(overtime)) throw new Error(`${where}: "Tính vào tăng ca" phải là "Có" hoặc "Không".`);
+    return { target, amount, from, to, overtime: overtime === 'Có' };
+  });
+}
+
+function payrollSettings_(ss, employees) {
   const sheet = payrollSettingsSheet_(ss);
-  const rows = sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 3), 11).getValues().slice(1);
+  const rows = sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 2), 9).getValues().slice(1);
   const value = (label) => {
     const found = rows.find((r) => String(r[0]).trim() === label);
-    if (!found || String(found[1]).trim() === '') throw new Error(`Trang Cài đặt lương thiếu mục "${label}".`);
-    return payrollNumber_(found[1]);
+    const num = found ? payrollNumber_(found[1]) : NaN;
+    if (!found || String(found[1]).trim() === '' || num < 0) {
+      throw new Error(`Trang Cài đặt lương thiếu mục "${label}". Hãy chạy lại hàm caiDatBangLuong.`);
+    }
+    return num;
   };
-  const settings = { hours: value('Số giờ một công'), car_rate: value('Tiền một lượt ô tô'), people: {} };
+  const names = employees.map((e) => e.name);
+  const settings = {
+    hours: value('Số giờ một công'), ot_factor: value('Hệ số tăng ca'),
+    car_rate: value('Tiền một lượt ô tô'), km_rate: value('Tiền một km xe máy'),
+    people: {}, rates: payrollRates_(ss, names), raises: payrollRaises_(ss, names)
+  };
   if (settings.hours <= 0) throw new Error('"Số giờ một công" trong Cài đặt lương phải lớn hơn 0.');
   rows.forEach((r) => {
     const id = String(r[4] || '').trim();
@@ -315,12 +438,53 @@ function payrollSettings_(ss) {
     settings.people[id] = {
       order_name: String(r[6] || '').trim(),
       category: String(r[7] || '').trim(),
-      insurance: payrollNumber_(r[8]),
-      pay_type: String(r[9] || '').trim() || PAYROLL_DAILY,
-      fixed_salary: payrollNumber_(r[10])
+      insurance: payrollNumber_(r[8])
     };
   });
   return settings;
+}
+
+/** Bổ sung mục chung, nhân viên và mức lương còn thiếu. Không sửa số liệu đã có. */
+function payrollSync_(ss, employees) {
+  const sheet = payrollSettingsSheet_(ss);
+  const labels = sheet.getRange(1, 1, sheet.getLastRow(), 1).getValues().flat().map((x) => String(x).trim());
+  let next = labels.length;
+  while (next > 1 && !labels[next - 1]) next--;
+  PAYROLL_GENERAL.forEach((item) => {
+    const i = labels.indexOf(item[0]);
+    if (i === -1) sheet.getRange(++next, 1, 1, 3).setValues([item]);
+    else sheet.getRange(i + 1, 3).setValue(item[2]);
+  });
+  payrollSyncPeople_(employees, ss);
+  payrollSyncRates_(employees, ss);
+  payrollRaisesSheet_(ss);
+}
+
+/** Điền mức lương ban đầu cho người chưa có dòng nào trong trang "Mức lương". */
+function payrollSyncRates_(employees, ss) {
+  const sheet = payrollRatesSheet_(ss);
+  const known = payrollTable_(sheet, 5).map(({ v }) => String(v[0]).trim());
+
+  // Bản trước để "Cách tính" và mức lương ở cột J, K của trang Cài đặt lương: chuyển sang đây.
+  const settings = payrollSettingsSheet_(ss);
+  const hasOld = settings.getMaxColumns() >= 11
+    && String(settings.getRange(1, 10).getValue()).trim() === 'Cách tính (Theo công / Cố định)';
+  const old = {};
+  if (hasOld) {
+    settings.getRange(1, 1, settings.getLastRow(), 11).getValues().slice(1).forEach((r) => {
+      const type = String(r[9]).trim();
+      old[String(r[4]).trim()] = { type, amount: payrollNumber_(r[10]) };
+    });
+  }
+
+  const added = employees.filter((e) => e.active && !known.includes(e.name)).map((e) => {
+    const before = old[e.id] || {};
+    const type = [PAYROLL_DAILY, PAYROLL_FIXED].includes(before.type) ? before.type : e.role === 'admin' ? PAYROLL_FIXED : PAYROLL_DAILY;
+    const amount = before.amount || (type === PAYROLL_DAILY ? e.daily_rate : '');
+    return [e.name, type, amount || '', PAYROLL_FIRST_DATE, 'Mức ban đầu'];
+  });
+  if (added.length) sheet.getRange(sheet.getLastRow() + 1, 1, added.length, 5).setValues(added);
+  if (hasOld) settings.getRange(1, 10, settings.getLastRow(), 2).clearContent();
 }
 
 /** Tên gọi: "Nguyễn Văn Bình" -> "bình", "Lương - A Bình" -> "bình". */
@@ -331,8 +495,8 @@ function payrollShortName_(name) {
 /** Thêm nhân viên mới vào trang cài đặt, điền sẵn theo các đơn lương cũ. Không sửa dòng đã có. */
 function payrollSyncPeople_(employees, ss) {
   const sheet = payrollSettingsSheet_(ss);
-  const known = payrollSettings_(ss).people;
-  const missing = employees.filter((e) => e.active && !known[e.id]);
+  const known = sheet.getRange(1, 5, sheet.getLastRow(), 1).getValues().flat().map((x) => String(x).trim());
+  const missing = employees.filter((e) => e.active && !known.includes(e.id));
   if (!missing.length) return;
 
   const main = getSpreadsheet();
@@ -354,15 +518,13 @@ function payrollSyncPeople_(employees, ss) {
     // Đơn "Thu hộ chi phí bảo hiểm của ..." cho biết khoản BHXH đang trừ của từng người.
     const lastInsurance = sameShortName ? null : orders.find((o) =>
       /^thu hộ.*bảo hiểm.* của /i.test(String(o[5]).normalize('NFC')) && payrollShortName_(o[5]) === short);
-    return [e.id, e.name, orderName, lastWage ? lastWage[8] : 'Lương thợ xưởng', lastInsurance ? payrollNumber_(lastInsurance[6]) : 0,
-      // Quản lý (role admin) nhận lương cố định; mức lương để trống cho người dùng tự điền.
-      e.role === 'admin' ? PAYROLL_FIXED : PAYROLL_DAILY, ''];
+    return [e.id, e.name, orderName, lastWage ? lastWage[8] : 'Lương thợ xưởng', lastInsurance ? payrollNumber_(lastInsurance[6]) : 0];
   });
   // Cột E có thể ngắn hơn cột A, nên tìm dòng trống theo cột E.
   const used = sheet.getRange(1, 5, sheet.getLastRow(), 1).getValues().flat();
   let next = used.length;
   while (next > 1 && !String(used[next - 1]).trim()) next--;
-  sheet.getRange(next + 1, 5, added.length, 7).setValues(added);
+  sheet.getRange(next + 1, 5, added.length, 5).setValues(added);
 }
 
 // ─── Tính lương ──────────────────────────────────────────────────────────────
@@ -390,20 +552,92 @@ function payrollDayRanges_(days) {
   return parts.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(', ');
 }
 
+/** Mức lương và khoản tăng tạm thời của một người trong một ngày (yyyy-MM-dd). */
+function payrollDayRate_(settings, name, date) {
+  const level = (settings.rates[name] || []).filter((x) => x.from <= date).pop();
+  if (!level) return null;
+  const daily = level.type === PAYROLL_DAILY;
+  const raises = settings.raises.filter((x) => x.from <= date && date <= x.to
+    && (x.target === PAYROLL_ALL || x.target === name || (x.target === PAYROLL_ALL_DAILY && daily)));
+  const total = (list) => list.reduce((n, x) => n + x.amount, 0);
+  return {
+    type: level.type,
+    amount: level.amount,
+    raise: total(raises),
+    // Người lương cố định chưa điền lương ngày để tính tăng ca thì không có tiền tăng ca.
+    ot_hour: level.ot_daily ? (level.ot_daily + total(raises.filter((x) => x.overtime))) / settings.hours * settings.ot_factor : 0
+  };
+}
+
+function payrollMoneyText_(value) {
+  return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' đ';
+}
+
+/** Gom số lượng theo đơn giá: { 500000: 7, 550000: 9 }. Trả về tổng tiền và câu diễn giải. */
+function payrollGroups_() {
+  const groups = new Map();
+  return {
+    add(rate, quantity) {
+      if (quantity) groups.set(rate, Math.round(((groups.get(rate) || 0) + quantity) * 100) / 100);
+    },
+    sum: () => Math.round([...groups].reduce((n, [rate, quantity]) => n + rate * quantity, 0)),
+    text: (unit) => [...groups].map(([rate, quantity]) =>
+      `${String(quantity).replace('.', ',')} ${unit} x ${payrollMoneyText_(rate)}`).join(' + ')
+  };
+}
+
 /** Tính một người. `old` là dòng đang có, để giữ thưởng, khấu trừ và ghi chú đã nhập tay. */
 function payrollCompute_(month, employee, days, settings, old) {
   const [mm, yyyy] = month.split('/');
   const person = settings.people[employee.id] || {};
-  const payType = person.pay_type || PAYROLL_DAILY;
-  const fixed = payType === PAYROLL_FIXED;
   const sum = (key) => Math.round(days.reduce((n, d) => n + d[key], 0) * 100) / 100;
+
+  // Mức lương của từng ngày trong tháng.
+  const monthDays = new Date(Number(yyyy), Number(mm), 0).getDate();
+  const rates = [];
+  for (let d = 1; d <= monthDays; d++) {
+    rates.push(payrollDayRate_(settings, employee.name, `${yyyy}-${mm}-${String(d).padStart(2, '0')}`));
+  }
+  const rateOf = (day) => rates[Number(day.date.slice(8, 10)) - 1];
+
+  const work = payrollGroups_();
+  const raise = payrollGroups_();
+  const overtime = payrollGroups_();
+  days.forEach((day) => {
+    const rate = rateOf(day);
+    if (!rate) return;
+    if (rate.type === PAYROLL_DAILY) {
+      work.add(rate.amount, day.work_days);
+    }
+    if (rate.ot_hour) overtime.add(rate.ot_hour, day.ot_hours);
+    if (rate.raise) raise.add(rate.raise, day.work_days);
+  });
+
+  // Lương cố định: đổi mức giữa tháng thì chia theo số ngày trong tháng.
+  const fixedDays = new Map();
+  rates.forEach((rate) => {
+    if (rate && rate.type === PAYROLL_FIXED) fixedDays.set(rate.amount, (fixedDays.get(rate.amount) || 0) + 1);
+  });
+  const fixedPay = Math.round([...fixedDays].reduce((n, [amount, count]) => n + amount * count / monthDays, 0));
+  const fixedText = [...fixedDays].map(([amount, count]) => (count === monthDays
+    ? `${payrollMoneyText_(amount)} một tháng`
+    : `${count}/${monthDays} ngày x ${payrollMoneyText_(amount)}`)).join(' + ');
+
+  const types = [...new Set(rates.filter(Boolean).map((rate) => rate.type))];
+  const last = rates[monthDays - 1];
   const row = {
     row_number: old ? old.row_number : 0,
     id: `${yyyy}-${mm}_${employee.id}`, month, employee_id: employee.id, employee_name: employee.name,
-    order_name: person.order_name || '', category: person.category || 'Lương thợ xưởng', pay_type: payType,
-    daily_rate: employee.daily_rate, ot_hour_rate: employee.ot_rate / settings.hours,
-    km_rate: employee.km_rate, car_rate: settings.car_rate,
+    order_name: person.order_name || '', category: person.category || 'Lương thợ xưởng',
+    pay_type: types.length > 1 ? PAYROLL_MIXED : types[0] || '',
+    // Hai cột này là mức ở ngày cuối tháng; các mức trong tháng xem ở cột diễn giải.
+    daily_rate: last && last.type === PAYROLL_DAILY ? last.amount : 0,
+    ot_hour_rate: last ? Math.round(last.ot_hour) : 0,
+    km_rate: settings.km_rate, car_rate: settings.car_rate,
     work_days: sum('work_days'), ot_hours: sum('ot_hours'), km: sum('km'), car_rides: sum('car'),
+    pay_work: work.sum() + fixedPay, work_detail: [work.text('công'), fixedText].filter(Boolean).join(' + '),
+    pay_raise: raise.sum(), raise_detail: raise.text('công'),
+    pay_ot: overtime.sum(), ot_detail: overtime.text('giờ'),
     advance_paid: Math.round(sum('advance_paid')),
     bonus: old ? payrollNumber_(old.bonus) : 0,
     deduction: old ? payrollNumber_(old.deduction) : 0,
@@ -412,25 +646,34 @@ function payrollCompute_(month, employee, days, settings, old) {
     status: PAYROLL_PENDING, approved_by: '', approved_at: '', order_id: '',
     calculated_at: formatNowTimestamp()
   };
-  row.pay_work = Math.round(fixed ? person.fixed_salary : row.work_days * row.daily_rate);
-  row.pay_ot = fixed ? 0 : Math.round(row.ot_hours * row.ot_hour_rate);
   row.pay_km = Math.round(row.km * row.km_rate);
   row.pay_car = Math.round(row.car_rides * row.car_rate);
-  row.total = row.pay_work + row.pay_ot + row.pay_km + row.pay_car + row.advance_paid
+  row.total = row.pay_work + row.pay_raise + row.pay_ot + row.pay_km + row.pay_car + row.advance_paid
     + row.bonus - row.deduction - row.insurance;
 
   const seen = days.map((d) => Number(d.date.slice(8, 10)));
   const missing = [];
-  for (let d = 1; d <= payrollLastDay_(month); d++) if (!seen.includes(d)) missing.push(d);
-  row.missing_days = fixed ? '' : payrollDayRanges_(missing);
+  for (let d = 1; d <= payrollLastDay_(month); d++) {
+    if (!seen.includes(d) && rates[d - 1] && rates[d - 1].type === PAYROLL_DAILY) missing.push(d);
+  }
+  row.missing_days = payrollDayRanges_(missing);
+
+  // Lỗi mức lương thì không cho duyệt, vì tổng lương chắc chắn thiếu.
+  const noRate = seen.filter((d) => !rates[d - 1]);
+  if (!types.length) row.rate_error = 'Chưa có mức lương, hãy điền ở trang Mức lương';
+  else if (rates.some((rate) => rate && !rate.amount)) row.rate_error = 'Mức lương đang để trống, hãy điền ở trang Mức lương';
+  else if (noRate.length) row.rate_error = `Có chấm công nhưng chưa có mức lương ở các ngày ${payrollDayRanges_(noRate)}`;
 
   const warnings = [];
-  if (!fixed && payType !== PAYROLL_DAILY) warnings.push(`Cách tính "${payType}" không hợp lệ, chỉ dùng "Theo công" hoặc "Cố định"`);
-  if (fixed && !person.fixed_salary) warnings.push('Chưa có mức lương cố định, hãy điền ở trang Cài đặt lương');
-  if (!fixed && !days.length) warnings.push('Chưa có chấm công');
+  if (row.rate_error) warnings.push(row.rate_error);
+  if (!days.length && types.includes(PAYROLL_DAILY)) warnings.push('Chưa có chấm công');
+  if (types.includes(PAYROLL_FIXED)) {
+    const unpaid = days.reduce((n, d) => n + (rateOf(d) && !rateOf(d).ot_hour ? d.ot_hours : 0), 0);
+    if (unpaid) warnings.push(`Có ${String(unpaid).replace('.', ',')} giờ tăng ca chưa được tính tiền, hãy điền "Lương ngày để tính tăng ca" ở trang Mức lương`);
+    else if (!days.length && last && last.ot_hour) warnings.push('Chưa có chấm công nên chưa tính được tăng ca');
+  }
   if (new Set(seen).size < seen.length) warnings.push('Có ngày chấm công hai lần');
   if (!row.order_name) warnings.push('Chưa có tên trong đơn hàng, hãy điền ở trang Cài đặt lương');
-  if (!fixed && !row.daily_rate) warnings.push('Chưa có lương ngày');
   row.warning = warnings.join('. ');
   return row;
 }
@@ -441,32 +684,34 @@ function payrollCalculate_(month) {
   }
   const ss = payrollFile_();
   const employees = payrollEmployees_(ss);
-  payrollSyncPeople_(employees, ss);
-  const settings = payrollSettings_(ss);
+  payrollSync_(ss, employees);
+  const settings = payrollSettings_(ss, employees);
   const attendance = payrollAttendance_(ss, month);
   const sheet = payrollSheet_(ss);
   const existing = payrollRows_(sheet).filter((r) => r.month === month);
+  const book = payrollBook_(sheet);
 
   employees.filter((e) => e.active || attendance[e.name]).forEach((e) => {
     const old = existing.find((r) => r.employee_id === e.id);
     if (old && old.status === PAYROLL_APPROVED) return; // đã duyệt thì giữ nguyên
-    payrollSave_(sheet, payrollCompute_(month, e, attendance[e.name] || [], settings, old));
+    payrollSave_(sheet, payrollWithAdvance_(payrollCompute_(month, e, attendance[e.name] || [], settings, old), book));
   });
   return payrollList_(month);
 }
 
-/** Tính lại một dòng theo chấm công hiện tại, chưa ghi vào trang tính. */
+/** Tính lại một dòng theo chấm công và mức lương hiện tại, chưa ghi vào trang tính. */
 function payrollRecompute_(ss, row) {
-  const employee = payrollEmployees_(ss).find((e) => e.id === row.employee_id);
+  const employees = payrollEmployees_(ss);
+  const employee = employees.find((e) => e.id === row.employee_id);
   if (!employee) throw new Error(`Không còn ${row.employee_name} trong trang Employee.`);
   const days = payrollAttendance_(ss, row.month)[employee.name] || [];
-  return payrollCompute_(row.month, employee, days, payrollSettings_(ss), row);
+  return payrollWithAdvance_(payrollCompute_(row.month, employee, days, payrollSettings_(ss, employees), row), payrollBook_(payrollSheet_(ss)));
 }
 
 // ─── Màn hình danh sách và chi tiết ──────────────────────────────────────────
 
 function payrollPublic_(row) {
-  const { row_number: _unused, ...data } = row;
+  const { row_number: _unused, rate_error: _error, ...data } = row;
   return data;
 }
 
@@ -475,10 +720,11 @@ function payrollList_(month) {
   const sheet = ss.getSheetByName(PAYROLL_SHEET);
   const rows = sheet ? payrollRows_(sheet).filter((r) => r.month === month) : [];
   const names = payrollEmployees_(ss).map((e) => e.name);
+  const book = rows.length ? payrollBook_(sheet) : null;
   return {
     month,
     month_ended: payrollMonthEnded_(month),
-    rows: rows.map(payrollPublic_).sort((a, b) => a.employee_id.localeCompare(b.employee_id)),
+    rows: rows.map((r) => payrollView_(book, r)).sort((a, b) => a.employee_id.localeCompare(b.employee_id)),
     unknown_names: Object.keys(payrollAttendance_(ss, month)).filter((n) => !names.includes(n))
   };
 }
@@ -488,20 +734,26 @@ function payrollDetail_(id) {
   const sheet = ss.getSheetByName(PAYROLL_SHEET);
   if (!sheet) throw new Error('Chưa có bảng lương nào.');
   const row = payrollFind_(sheet, id);
-  const days = payrollAttendance_(ss, row.month)[row.employee_name] || [];
+  let days = payrollAttendance_(ss, row.month)[row.employee_name] || [];
   let currentTotal = null;
+  let settingsError = '';
   try {
     currentTotal = payrollRecompute_(ss, row).total;
+    const settings = payrollSettings_(ss, payrollEmployees_(ss));
+    days = days.map((d) => ({ ...d, rate: payrollDayRate_(settings, row.employee_name, d.date) }));
   } catch (err) {
-    // Nhân viên đã bị xóa khỏi trang Employee: vẫn xem được bảng lương cũ.
+    // Cài đặt có lỗi hoặc nhân viên đã bị xóa: vẫn xem được bảng lương đã tính.
+    settingsError = err.message;
   }
+  const book = payrollBook_(sheet);
   return {
-    row: payrollPublic_(row),
+    row: payrollView_(book, row),
     month_ended: payrollMonthEnded_(row.month),
     days,
     current_total: currentTotal,
+    settings_error: settingsError,
     order_missing: row.status === PAYROLL_APPROVED && payrollOrderRow_(getOrCreateOrdersSheet(), row.order_id) === -1,
-    payments: payrollPayments_(row),
+    payments: payrollPaymentsOf_(book, row),
     remaining_debt: payrollDebt_(row.order_name)
   };
 }
@@ -511,15 +763,118 @@ function payrollSameName_(a, b) {
   return key(a) !== '' && key(a) === key(b);
 }
 
-/** Các khoản đã chi cho người này trong tháng (gồm tiền ứng). Chỉ để xem. */
-function payrollPayments_(row) {
+/**
+ * Khoản chi này thuộc lương tháng nào (yyyy-MM)?
+ * Nội dung ghi "tháng 12/2026" hoặc "tháng 12" thì theo nội dung. Không ghi tháng thì:
+ * tiền ứng tính vào tháng chi, còn tiền trả lương hoặc nộp hộ là của tháng trước.
+ */
+function payrollPaymentMonth_(date, content, isAdvance) {
+  const index = Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1;
+  const text = (n) => `${Math.floor(n / 12)}-${String(n % 12 + 1).padStart(2, '0')}`;
+  const found = content.match(/tháng\s*(\d{1,2})(?!\d)(?:\s*[\/-]\s*(\d{4}))?/i);
+  const month = found ? Number(found[1]) : 0;
+  if (month >= 1 && month <= 12) {
+    if (found[2]) return text(Number(found[2]) * 12 + month - 1);
+    // Không ghi năm: lấy năm gần ngày chi nhất, để "tháng 12" chi vào tháng 1 vẫn là năm trước.
+    const year = Number(date.slice(0, 4));
+    return text([year - 1, year, year + 1].map((y) => y * 12 + month - 1)
+      .sort((a, b) => Math.abs(a - index) - Math.abs(b - index))[0]);
+  }
+  return text(isAdvance ? index : index - 1);
+}
+
+/** Mọi khoản chi ở các trang KhoanChi_*, kèm tháng lương mà khoản đó thuộc về. */
+function payrollPayments_() {
+  const list = [];
+  getSpreadsheet().getSheets().forEach((sheet) => {
+    if (!sheet.getName().startsWith(EXPENSE_PREFIX) || sheet.getLastRow() < 2) return;
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, 6).getValues().forEach((r) => {
+      const date = payrollDate_(r[1]);
+      if (!r[5] || !/^\d{4}-\d{2}/.test(date)) return;
+      const content = String(r[3] || '').normalize('NFC');
+      const isAdvance = /(^|[^\p{L}])ứng(?!\p{L})/iu.test(content);
+      // Công ty nộp hộ (ví dụ tiền phường) cũng là tiền người đó đã nhận trước.
+      const kind = isAdvance || /(^|[^\p{L}])(hộ|phường)(?!\p{L})/iu.test(content) ? 'advance' : 'paid';
+      list.push({ date, content, amount: payrollNumber_(r[4]), name: r[5], kind, month: payrollPaymentMonth_(date, content, isAdvance) });
+    });
+  });
+  return list.sort((x, y) => x.date.localeCompare(y.date));
+}
+
+/** Số liệu dùng chung để tính đã ứng, đã trả và âm tháng cũ. */
+function payrollBook_(sheet) {
+  return { payments: payrollPayments_(), orders: payrollOrders_(), rows: sheet ? payrollRows_(sheet) : [] };
+}
+
+/** Tháng (yyyy-MM) của một đơn hàng: theo nội dung, rồi cột tháng, rồi ngày bắt đầu. */
+function payrollOrderMonth_(order) {
+  const found = `${order[5]} `.match(/tháng\s*(\d{1,2})\s*\/\s*(\d{4})/i)
+    || (typeof order[3] === 'string' && order[3].trim().match(/^(\d{1,2})[\/-](\d{4})$/));
+  if (found) return `${found[2]}-${found[1].padStart(2, '0')}`;
+  return (payrollDate_(order[3]) || payrollDate_(order[1])).slice(0, 7);
+}
+
+/**
+ * Âm lương các tháng trước: tổng lương các tháng trước trừ tổng đã ứng, đã trả của các tháng đó.
+ * Chỉ trả về số âm (đã nhận nhiều hơn lương), không thì 0.
+ */
+function payrollOldNegative_(book, row) {
   const [mm, yyyy] = row.month.split('/');
-  const sheet = getSpreadsheet().getSheetByName(EXPENSE_PREFIX + yyyy);
-  if (!sheet || sheet.getLastRow() < 2) return [];
-  return sheet.getRange(2, 1, sheet.getLastRow() - 1, 6).getValues()
-    .map((r) => ({ date: payrollDate_(r[1]), content: String(r[3] || ''), amount: payrollNumber_(r[4]), name: r[5] }))
-    .filter((p) => p.date.slice(0, 7) === `${yyyy}-${mm}` && payrollSameName_(p.name, row.order_name))
-    .map(({ date, content, amount }) => ({ date, content, amount }));
+  const before = `${yyyy}-${mm}`;
+  const sum = (list, amount) => list.reduce((n, x) => n + payrollNumber_(amount(x)), 0);
+  const earned = sum(book.orders.filter((o) => payrollSameName_(o[4], row.order_name) && payrollOrderMonth_(o) < before), (o) => o[6]);
+  // Tháng trước đã tính nhưng chưa duyệt thì chưa có đơn hàng, vẫn phải kể là đã làm ra lương.
+  const waiting = sum(book.rows.filter((r) => r.employee_id === row.employee_id && r.id.slice(0, 7) < before
+    && r.status !== PAYROLL_APPROVED && !payrollManualOrders_(book.orders, r).length), (r) => r.total);
+  const received = sum(book.payments.filter((p) => payrollSameName_(p.name, row.order_name) && p.month < before), (p) => p.amount);
+  return Math.min(0, Math.trunc(earned + waiting - received)) || 0;
+}
+
+function payrollOrders_() {
+  const sheet = getOrCreateOrdersSheet();
+  return sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 7).getValues() : [];
+}
+
+/** Đơn "Lương ... tháng M/YYYY" đã nhập tay của người này, không phải đơn do bảng lương tạo. */
+function payrollManualOrders_(orders, row) {
+  const [mm, yyyy] = row.month.split('/');
+  const wageText = new RegExp(`^lương .*tháng\\s*0?${Number(mm)}\\s*/\\s*${yyyy}`, 'i');
+  return orders.filter((o) => String(o[0]).trim() !== 'LUONG_' + row.id && payrollSameName_(o[4], row.order_name)
+    && wageText.test(String(o[5]).normalize('NFC').trim()));
+}
+
+/**
+ * Số liệu xem trên web. Tháng đã nhập lương bằng tay (trước khi có bảng lương) thì
+ * còn phải trả tính theo đơn đã nhập, không theo số tính từ chấm công.
+ */
+function payrollView_(book, row) {
+  const manual = row.status === PAYROLL_APPROVED ? [] : payrollManualOrders_(book.orders, row);
+  const manual_total = manual.reduce((n, o) => n + payrollNumber_(o[6]), 0);
+  const paid = payrollPaid_(book, manual.length ? { ...row, total: manual_total } : row);
+  return { ...payrollPublic_(row), ...paid, has_manual: manual.length > 0, manual_total };
+}
+
+/** Các khoản chi thuộc lương tháng của dòng này. */
+function payrollPaymentsOf_(book, row) {
+  const [mm, yyyy] = row.month.split('/');
+  return book.payments.filter((p) => p.month === `${yyyy}-${mm}` && payrollSameName_(p.name, row.order_name));
+}
+
+/** Đã ứng, đã trả, âm tháng cũ và còn phải trả của một dòng lương. */
+function payrollPaid_(book, row) {
+  const mine = payrollPaymentsOf_(book, row);
+  const sum = (kind) => mine.filter((p) => p.kind === kind).reduce((n, p) => n + p.amount, 0);
+  const salary_advance = sum('advance');
+  const salary_paid = sum('paid');
+  const old_negative = payrollOldNegative_(book, row);
+  const after_advance = row.total + old_negative - salary_advance;
+  return { salary_advance, salary_paid, old_negative, after_advance, remaining: after_advance - salary_paid };
+}
+
+/** Ghi tiền ứng và âm tháng cũ vào dòng lương để xem được ngay trên trang "Bảng Lương". */
+function payrollWithAdvance_(row, book) {
+  const { salary_advance, old_negative, after_advance } = payrollPaid_(book, row);
+  return Object.assign(row, { salary_advance, old_negative, after_advance });
 }
 
 /** Số còn phải trả theo cột ConLai của trang NhaCungCap. */
@@ -561,27 +916,23 @@ function payrollApprove_(payload) {
   const row = payrollRecompute_(ss, old);
   if (row.total !== payrollNumber_(payload.expected_total)) {
     payrollSave_(sheet, row);
-    throw new Error(`Chấm công hoặc đơn giá vừa thay đổi. Tổng lương mới của ${row.employee_name} là ${row.total.toLocaleString('vi-VN')} đ. Hãy xem lại rồi duyệt.`);
+    throw new Error(`Chấm công hoặc mức lương vừa thay đổi. Tổng lương mới của ${row.employee_name} là ${row.total.toLocaleString('vi-VN')} đ. Hãy xem lại rồi duyệt.`);
   }
   if (!row.order_name) throw new Error(`Chưa có "Tên trong đơn hàng" của ${row.employee_name}. Hãy điền ở trang Cài đặt lương.`);
-  if (row.pay_type === PAYROLL_FIXED ? !row.pay_work : row.pay_type !== PAYROLL_DAILY) throw new Error(`${row.employee_name}: ${row.warning}.`);
+  if (row.rate_error) throw new Error(`${row.employee_name}: ${row.rate_error}.`);
   if (row.total <= 0) throw new Error('Tổng lương phải lớn hơn 0 mới duyệt được.');
 
   const orderName = typeof resolveSupplier_ === 'function' ? resolveSupplier_(row.order_name).name : row.order_name;
   const orderId = 'LUONG_' + row.id;
   const orderSheet = getOrCreateOrdersSheet();
-  const orders = orderSheet.getLastRow() > 1
-    ? orderSheet.getRange(2, 1, orderSheet.getLastRow() - 1, 7).getValues()
-    : [];
+  const orders = payrollOrders_();
   const [mm, yyyy] = row.month.split('/');
 
   const mine = orders.find((o) => String(o[0]).trim() === orderId);
   if (mine && payrollNumber_(mine[6]) !== row.total) {
     throw new Error(`Đã có đơn ${orderId} với số tiền khác. Hãy xóa đơn đó trong màn hình Đơn hàng rồi duyệt lại.`);
   }
-  const wageText = new RegExp(`^lương .*tháng\\s*0?${Number(mm)}\\s*/\\s*${yyyy}`, 'i');
-  const manual = orders.find((o) => String(o[0]).trim() !== orderId && payrollSameName_(o[4], orderName)
-    && wageText.test(String(o[5]).normalize('NFC').trim()));
+  const manual = payrollManualOrders_(orders, { ...row, order_name: orderName })[0];
   if (manual) {
     throw new Error(`Đã có đơn "${manual[5]}" (mã ${manual[0]}) nhập tay. Duyệt nữa sẽ bị tính lương hai lần.`);
   }
