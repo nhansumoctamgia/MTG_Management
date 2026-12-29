@@ -3,6 +3,10 @@ function doGet(e) {
     const params = (e && e.parameter) || {};
     const action = params.action || 'getByDate';
 
+    // ─── Màn hình Bảng lương ───
+    const payrollGet = handlePayrollGet_(action, params);
+    if (payrollGet) return payrollGet;
+
     if (action === 'getFinanceInitData') {
       return handleGetFinanceInitData();
     }
@@ -171,6 +175,10 @@ function doPost(e) {
     const rawBody = e && e.postData ? e.postData.contents : '{}';
     const payload = JSON.parse(rawBody);
     const action = payload.action || '';
+
+    // ─── Màn hình Bảng lương ───
+    const payrollPost = handlePayrollPost_(action, payload);
+    if (payrollPost) return payrollPost;
 
     if (action === 'insertExpense') {
       return handleInsertExpense(payload);
