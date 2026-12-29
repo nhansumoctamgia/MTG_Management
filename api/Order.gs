@@ -109,6 +109,8 @@ function handleInsertOrder(payload) {
   }
 
   const sheet = getOrCreateOrdersSheet();
+  const supplierMatch = resolveSupplier_(supplier);
+  const supplierName = supplierMatch.name;
   const orderId = 'ORD_' + Date.now();
 
   let invoiceLink = String(payload.LinkHoaDoan || payload.invoice_link || '').trim();
@@ -121,7 +123,7 @@ function handleInsertOrder(payload) {
     orderDate,
     deliveryDate,
     monthYear,
-    supplier,
+    supplierName,
     content,
     amount,
     projectName,
@@ -132,12 +134,12 @@ function handleInsertOrder(payload) {
   ]);
 
   if (typeof ensureRecipientInUsers === 'function') {
-    ensureRecipientInUsers(supplier, { category });
+    ensureRecipientInUsers(supplierName, { category });
   }
 
   return jsonResponse({
     status: 'success',
-    message: 'Đã tạo đơn hàng thành công!',
+    message: 'Đã tạo đơn hàng thành công!' + supplierNote_(supplier, supplierMatch),
     data: {
       id: orderId,
       LinkHoaDoan: invoiceLink
@@ -162,7 +164,7 @@ function handleInsertOrdersBatch(payload) {
   const validationErrors = [];
   const orders = inputOrders.map((input, index) => {
     const order = input && typeof input === 'object' ? input : {};
-    const supplier = String(order.supplier || order.NhaCungCap || '').trim();
+    const supplier = resolveSupplier_(order.supplier || order.NhaCungCap).name;
     const content = String(order.order_content || order.NoiDung || '').trim();
     const amount = parseSheetNumber(order.total_amount ?? order.GiaTri ?? 0);
     const projectName = String(order.project_name || order.CongTrinh || '').trim();
@@ -313,7 +315,7 @@ function handleUpdateOrder(payload) {
   if (monthYear) sheet.getRange(targetRow, 4).setValue(monthYear);
   if (Object.prototype.hasOwnProperty.call(payload, 'NhaCungCap') ||
       Object.prototype.hasOwnProperty.call(payload, 'supplier')) {
-    sheet.getRange(targetRow, 5).setValue(String(payload.NhaCungCap ?? payload.supplier ?? '').trim());
+    sheet.getRange(targetRow, 5).setValue(resolveSupplier_(payload.NhaCungCap ?? payload.supplier).name);
   }
   if (Object.prototype.hasOwnProperty.call(payload, 'NoiDung') ||
       Object.prototype.hasOwnProperty.call(payload, 'order_content')) {

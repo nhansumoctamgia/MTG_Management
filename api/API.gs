@@ -7,6 +7,9 @@ function doGet(e) {
       return handleGetFinanceInitData();
     }
 
+    if (action === 'getSuppliers') return handleGetSuppliers();
+    if (action === 'getSupplierHistory') return handleGetSupplierHistory();
+
     if (action === 'getAccountBalances') {
       return handleGetAccountBalances();
     }
@@ -223,6 +226,12 @@ function doPost(e) {
       return handleRecalculateDebtsSummary(payload);
     }
 
+    // ─── Màn hình Nhà cung cấp ───
+    if (action === 'updateSupplier') return handleUpdateSupplier(payload);
+    if (action === 'deleteSupplier') return handleDeleteSupplier(payload);
+    if (action === 'mergeSuppliers') return handleMergeSuppliers(payload);
+    if (action === 'undoSupplierChange') return handleUndoSupplierChange(payload);
+
     // ─── Mặc định: Lưu chấm công ───
     const employeeName = (payload.employee_name || '').trim();
     const workDate = (payload.work_date || '').trim();
@@ -297,6 +306,8 @@ function doPost(e) {
   } catch (err) {
     return jsonResponse({ status: 'error', message: err.toString() });
   } finally {
+    // Ghi xong hẳn rồi mới nhả khóa, để người nhập kế tiếp thấy ngay nhà cung cấp vừa thêm.
+    SpreadsheetApp.flush();
     lock.releaseLock();
   }
 }
