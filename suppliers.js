@@ -23,7 +23,11 @@
 
   async function send(payload) {
     const json = await postJson({ ...payload, created_by: getCurrentUserName() });
-    if (json.status !== 'success') throw new Error(json.message || 'Không lưu được.');
+    if (json.status !== 'success') {
+      const error = new Error(json.message || 'Không lưu được.');
+      error.partial = Number(json.data?.completed_groups) > 0 || json.data?.refresh_required === true;
+      throw error;
+    }
     return json;
   }
 
@@ -62,8 +66,14 @@
     }).join('');
     $('duplicatesBtn').disabled = !data.duplicates.length;
     $('duplicatesBtn').textContent = `Gộp trùng lặp (${data.duplicates.length})`;
+    $('deleteSelectedBtn').hidden = selected.size === 0;
+    $('deleteSelectedBtn').textContent = `Xóa ${selected.size} mục đã chọn`;
     $('mergeSelectedBtn').hidden = selected.size < 2;
     $('mergeSelectedBtn').textContent = `Gộp ${selected.size} tên đã chọn`;
+    const selectVisible = $('selectVisible');
+    const selectedVisible = list.filter((s) => selected.has(s.name)).length;
+    selectVisible.checked = list.length > 0 && selectedVisible === list.length;
+    selectVisible.indeterminate = selectedVisible > 0 && selectedVisible < list.length;
   }
 
   function openDialog(html, onSubmit) {
@@ -84,6 +94,12 @@
         await load();
         showAlert(json.message, 'success');
       } catch (err) {
+        if (err.partial) {
+          dialog.close();
+          await load();
+          showAlert(err.message, 'error');
+          return;
+        }
         error.textContent = err.message;
         error.hidden = false;
         buttons.forEach((b) => { b.disabled = false; });
@@ -145,11 +161,18 @@
       ${data.duplicates.map((d, i) => `<div class="item">
         <p>${d.names.map((n) => `<strong>${escapeHtml(n)}</strong>`).join(' và ')}</p>
         <p class="note">${d.level === 'same' ? 'Chỉ khác dấu cách, chữ hoa hoặc dấu câu.' : 'Khác dấu tiếng Việt. Kiểm tra kỹ vì có thể là hai người khác nhau.'}</p>
+        <p class="note">Tên sẽ giữ lại khi gộp toàn bộ: <strong>${escapeHtml(d.suggested)}</strong></p>
         <button class="btn" type="button" data-group="${i}">Gộp</button></div>`).join('')}
-      <div class="foot"><button class="btn" type="button" data-close>Đóng</button></div>`);
+      <p class="note">Gộp toàn bộ sẽ dùng tên được gợi ý cho từng nhóm. Hãy kiểm tra kỹ các nhóm khác dấu tiếng Việt.</p>
+      <div class="foot"><button class="btn" type="button" data-close>Đóng</button>
+      <button class="btn primary">Gộp toàn bộ (${data.duplicates.length} nhóm)</button></div>`,
+    () => send({ action: 'mergeAllSupplierDuplicates' }));
     form.addEventListener('click', (e) => {
-      const group = data.duplicates[e.target.dataset.group];
-      if (group) openMerge(group.names, group.suggested);
+      const index = e.target.dataset.group;
+      if (index !== undefined) {
+        const group = data.duplicates[Number(index)];
+        if (group) openMerge(group.names, group.suggested);
+      }
     });
   }
 
@@ -177,6 +200,21 @@
     const names = [...selected];
     const suggested = names.slice().sort((a, b) => txCount(byName(b)) - txCount(byName(a)))[0];
     openMerge(names, suggested);
+  });
+  $('deleteSelectedBtn').addEventListener('click', () => {
+    const names = [...selected];
+    if (!names.length) return;
+    openDialog(`<h2>Xóa ${names.length} nhà cung cấp?</h2>
+      <p>Chỉ có thể xóa nếu tất cả mục đã chọn đều chưa có giao dịch. Nếu một mục đang có giao dịch, sẽ không xóa mục nào.</p>
+      <ul>${names.map((name) => `<li>${escapeHtml(name)}</li>`).join('')}</ul>
+      <div class="foot"><button class="btn" type="button" data-close>Hủy</button><button class="btn danger">Xóa tất cả</button></div>`,
+    () => send({ action: 'deleteSuppliers', names }));
+  });
+  $('selectVisible').addEventListener('change', (e) => {
+    const words = $('search').value.trim().toLowerCase();
+    const visible = data.suppliers.filter((s) => `${s.name} ${s.category}`.toLowerCase().includes(words));
+    visible.forEach((s) => e.target.checked ? selected.add(s.name) : selected.delete(s.name));
+    render();
   });
   $('rows').addEventListener('click', (e) => {
     const { edit, delete: del, pick } = e.target.dataset;

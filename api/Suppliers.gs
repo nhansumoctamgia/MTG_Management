@@ -97,8 +97,7 @@ function accentCount_(name) {
   return name.replace(/[\x00-\x7f]/g, '').length;
 }
 
-function handleGetSuppliers() {
-  const suppliers = supplierSummary_();
+function supplierDuplicates_(suppliers) {
   const groups = new Map();
   suppliers.forEach((s) => {
     const loose = supplierLooseKey_(s.name);
@@ -119,9 +118,14 @@ function handleGetSuppliers() {
         accentCount_(b.name) - accentCount_(a.name))[0].name
     });
   });
+  return duplicates;
+}
+
+function handleGetSuppliers() {
+  const suppliers = supplierSummary_();
   return jsonResponse({
     status: 'success',
-    data: { suppliers, duplicates, categories: getOrderCategoriesFromSheet() }
+    data: { suppliers, duplicates: supplierDuplicates_(suppliers), categories: getOrderCategoriesFromSheet() }
   });
 }
 
@@ -151,7 +155,7 @@ function columnLetter_(n) {
 /** Ghi nhật ký TRƯỚC rồi mới đổi dữ liệu, để lỗi giữa chừng vẫn hoàn tác được. */
 function applySupplierRename_(type, sourceKeys, target, newItems, info, removedRows, user) {
   const plan = planSupplierRename_(sourceKeys, target);
-  const opId = 'OP_' + Date.now();
+  const opId = 'OP_' + Date.now() + '_' + Utilities.getUuid();
   const logRows = [];
   plan.forEach((p) => Object.keys(p.byOld).forEach((old) => {
     const rows = p.byOld[old];
@@ -233,6 +237,39 @@ function handleDeleteSupplier(payload) {
   return jsonResponse({ status: 'success', message: 'Đã xóa "' + current.name + '".', data: result });
 }
 
+function handleDeleteSuppliers(payload) {
+  const names = Array.isArray(payload.names) ? payload.names : [];
+  const keys = new Set(names.map(normalizeTextKey).filter(Boolean));
+  if (keys.size === 0) return supplierFail_('Hãy chọn ít nhất một nhà cung cấp để xóa.');
+
+  const all = supplierSummary_();
+  const selected = Array.from(keys).map((key) => all.find((s) => normalizeTextKey(s.name) === key));
+  const missing = Array.from(keys).filter((key, index) => !selected[index]);
+  if (missing.length) {
+    return supplierFail_('Không tìm thấy một số nhà cung cấp đã chọn. Hãy tải lại danh sách trước khi xóa.');
+  }
+  const notInList = selected.filter((s) => !s.in_list);
+  if (notInList.length) {
+    return supplierFail_('Chỉ xóa được nhà cung cấp trong danh sách; không thể xóa: ' +
+      notInList.map((s) => s.name).join(', ') + '.');
+  }
+  const withTransactions = selected.filter((s) => s.order_count + s.expense_count > 0);
+  if (withTransactions.length) {
+    return supplierFail_('Không xóa nhà cung cấp đang có giao dịch. Cần gộp hoặc xử lý trước: ' +
+      withTransactions.map((s) => s.name + ' (' + (s.order_count + s.expense_count) + ' giao dịch)').join(', ') + '.');
+  }
+
+  const info = readSupplierRows_();
+  const removed = info.items.filter((r) => keys.has(normalizeTextKey(r[1])));
+  const remaining = info.items.filter((r) => !keys.has(normalizeTextKey(r[1])));
+  const result = applySupplierRename_('xoa', new Set(), '', remaining, info, removed, payload.created_by);
+  return jsonResponse({
+    status: 'success',
+    message: 'Đã xóa ' + removed.length + ' nhà cung cấp.',
+    data: result
+  });
+}
+
 function handleMergeSuppliers(payload) {
   const target = cleanSupplierName_(payload.target);
   const names = Array.isArray(payload.names) ? payload.names : [];
@@ -264,6 +301,47 @@ function handleMergeSuppliers(payload) {
     status: 'success',
     message: 'Đã gộp ' + keys.size + ' tên thành "' + keep.name + '", cập nhật ' + result.changed_rows + ' dòng giao dịch.',
     data: result
+  });
+}
+
+function handleMergeAllSupplierDuplicates(payload) {
+  const duplicates = supplierDuplicates_(supplierSummary_());
+  if (duplicates.length === 0) return supplierFail_('Không còn nhóm nhà cung cấp trùng lặp để gộp.');
+
+  let completed = 0;
+  let changedRows = 0;
+  for (const group of duplicates) {
+    try {
+      const response = handleMergeSuppliers({
+        names: group.names,
+        target: group.suggested,
+        created_by: payload.created_by
+      });
+      const result = JSON.parse(response.getContent());
+      if (result.status !== 'success') {
+        return jsonResponse({
+          status: 'error',
+          message: 'Đã gộp ' + completed + '/' + duplicates.length + ' nhóm. Nhóm "' +
+            group.names.join(' + ') + '" chưa gộp được: ' + result.message,
+          data: { completed_groups: completed, refresh_required: true }
+        });
+      }
+      completed++;
+      changedRows += Number(result.data?.changed_rows) || 0;
+    } catch (error) {
+      return jsonResponse({
+        status: 'error',
+        message: 'Đã gộp ' + completed + '/' + duplicates.length +
+          ' nhóm trước khi gặp lỗi: ' + (error.message || error),
+        data: { completed_groups: completed, refresh_required: true }
+      });
+    }
+  }
+
+  return jsonResponse({
+    status: 'success',
+    message: 'Đã gộp toàn bộ ' + completed + ' nhóm trùng lặp, cập nhật ' + changedRows + ' dòng giao dịch.',
+    data: { groups: completed, changed_rows: changedRows }
   });
 }
 

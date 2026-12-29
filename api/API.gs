@@ -229,7 +229,9 @@ function doPost(e) {
     // ─── Màn hình Nhà cung cấp ───
     if (action === 'updateSupplier') return handleUpdateSupplier(payload);
     if (action === 'deleteSupplier') return handleDeleteSupplier(payload);
+    if (action === 'deleteSuppliers') return handleDeleteSuppliers(payload);
     if (action === 'mergeSuppliers') return handleMergeSuppliers(payload);
+    if (action === 'mergeAllSupplierDuplicates') return handleMergeAllSupplierDuplicates(payload);
     if (action === 'undoSupplierChange') return handleUndoSupplierChange(payload);
 
     // ─── Mặc định: Lưu chấm công ───

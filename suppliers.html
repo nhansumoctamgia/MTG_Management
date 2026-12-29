@@ -57,13 +57,16 @@
     <div id="alert" class="alert" role="status" hidden></div>
     <div class="bar">
       <input id="search" type="search" placeholder="Tìm theo tên hoặc loại hàng" aria-label="Tìm nhà cung cấp" />
-      <button class="btn primary" id="mergeSelectedBtn" type="button" hidden></button>
+      <div class="group">
+        <button class="btn danger" id="deleteSelectedBtn" type="button" hidden></button>
+        <button class="btn primary" id="mergeSelectedBtn" type="button" hidden></button>
+      </div>
     </div>
     <div id="state" class="state">Đang tải danh sách...</div>
     <div id="tableWrap" class="table-wrap" hidden>
       <table>
         <thead><tr>
-          <th><span class="note">Chọn</span></th><th>Tên nhà cung cấp</th><th>Loại hàng hóa</th>
+          <th><input id="selectVisible" type="checkbox" aria-label="Chọn tất cả nhà cung cấp đang hiển thị" /></th><th>Tên nhà cung cấp</th><th>Loại hàng hóa</th>
           <th class="num">Số đơn</th><th class="num">Tổng đơn</th><th class="num">Đã trả</th><th class="num">Còn nợ</th><th></th>
         </tr></thead>
         <tbody id="rows"></tbody>
