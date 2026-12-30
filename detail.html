@@ -259,8 +259,9 @@
     <div id="dayList" class="day-list hidden"></div>
   </div>
 
+  <script src="api-config.js"></script>
   <script>
-    const API_URL = 'https://script.google.com/macros/s/AKfycbz4ndlE46ikacgrWdhT-4PwQPDCh8JwSS_83PgM8LupiphixTDU9FdFMUdYkJGZXz_z/exec';
+    const API_URL = window.MTG_API_CONFIG.attendanceApiUrl;
 
     const params = new URLSearchParams(window.location.search);
     const employeeName = (
