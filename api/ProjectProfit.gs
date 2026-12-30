@@ -61,7 +61,7 @@ function getProjectProfitProjects() {
         row.tonggiatri ?? row['tổng giá trị công trình'] ?? row['tổng giá trị'] ?? row.total_value ?? 0
       )
     }))
-    .filter((project) => project.project_name);
+    .filter((project) => project.project_name && isProjectNotCancelled(project.status));
 }
 
 function getProjectProfitOrders() {

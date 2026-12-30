@@ -2252,6 +2252,13 @@ function initProjectProfitPage() {
       .replace(/đ/g, 'd');
   }
 
+  function isCancelledProject(project) {
+    const status = normalizeFilterText(project.status)
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+    return ['huy', 'da huy', 'cancel', 'cancelled', 'canceled'].includes(status);
+  }
+
   function populateFilterSuggestions() {
     const customers = [...new Set(
       projectRows.map((project) => project.customer_name).filter(Boolean)
@@ -2310,8 +2317,8 @@ function initProjectProfitPage() {
           <td class="num">${formatVND(project.materialCost)}</td>
           <td class="num">${formatVND(project.laborCost)}</td>
           <td class="num">${formatVND(project.otherCost)}</td>
-          <td class="num ${project.profit < 0 ? 'loss' : 'profit'}">${formatVND(project.profit)}</td>
-          <td class="num ${project.profit < 0 ? 'loss' : 'profit'}">${project.profitPercent.toFixed(2)}%</td>
+          <td class="num profit-value ${project.profit < 0 ? 'loss' : ''}">${formatVND(project.profit)}</td>
+          <td class="num profit-value ${project.profit < 0 ? 'loss' : ''}">${project.profitPercent.toFixed(2)}%</td>
         </tr>
       `;
     }).join('');
@@ -2343,31 +2350,34 @@ function initProjectProfitPage() {
           : null;
       if (!projects) throw new Error('Dữ liệu lợi nhuận công trình không đúng định dạng.');
 
-      if (projects.length === 0) {
+      projectRows = projects
+        .filter((project) => !isCancelledProject(project))
+        .map((project) => {
+          const totalValue = getAmount(project.total_value);
+          const materialCost = getAmount(project.material_cost);
+          const laborCost = getAmount(project.labor_cost);
+          const otherCost = getAmount(project.other_cost);
+          const profit = totalValue - materialCost - laborCost - otherCost;
+          return {
+            project_id: String(project.project_id || ''),
+            project_name: String(project.project_name || ''),
+            status: String(project.status || ''),
+            customer_name: String(project.customer_name || ''),
+            address: String(project.address || ''),
+            totalValue,
+            materialCost,
+            laborCost,
+            otherCost,
+            profit,
+            profitPercent: totalValue > 0 ? (profit / totalValue) * 100 : 0
+          };
+        });
+
+      if (projectRows.length === 0) {
         el.empty?.classList.remove('hidden');
         return;
       }
 
-      projectRows = projects.map((project) => {
-        const totalValue = getAmount(project.total_value);
-        const materialCost = getAmount(project.material_cost);
-        const laborCost = getAmount(project.labor_cost);
-        const otherCost = getAmount(project.other_cost);
-        const profit = totalValue - materialCost - laborCost - otherCost;
-        return {
-          project_id: String(project.project_id || ''),
-          project_name: String(project.project_name || ''),
-          status: String(project.status || ''),
-          customer_name: String(project.customer_name || ''),
-          address: String(project.address || ''),
-          totalValue,
-          materialCost,
-          laborCost,
-          otherCost,
-          profit,
-          profitPercent: totalValue > 0 ? (profit / totalValue) * 100 : 0
-        };
-      });
       populateFilterSuggestions();
       el.filters?.classList.remove('hidden');
       renderProjectProfits();
@@ -2383,6 +2393,38 @@ function initProjectProfitPage() {
   }
 
   loadProjectProfits();
+}
+
+function initProjectManagementTabs() {
+  const tabs = [...document.querySelectorAll('[data-main-tab]')];
+  const panels = {
+    overview: getEl('projectsOverviewPanel'),
+    profit: getEl('projectsProfitPanel')
+  };
+
+  function setActiveTab(tabName, updateUrl = true) {
+    const activeTab = tabName === 'profit' ? 'profit' : 'overview';
+    tabs.forEach((tab) => {
+      const isActive = tab.dataset.mainTab === activeTab;
+      tab.classList.toggle('active', isActive);
+      tab.setAttribute('aria-selected', String(isActive));
+      tab.tabIndex = isActive ? 0 : -1;
+    });
+    Object.entries(panels).forEach(([name, panel]) => {
+      if (panel) panel.hidden = name !== activeTab;
+    });
+
+    if (updateUrl) {
+      const url = new URL(window.location.href);
+      url.hash = activeTab === 'profit' ? 'profit' : '';
+      window.history.replaceState(null, '', url);
+    }
+  }
+
+  tabs.forEach((tab) => {
+    tab.addEventListener('click', () => setActiveTab(tab.dataset.mainTab));
+  });
+  setActiveTab(window.location.hash === '#profit' ? 'profit' : 'overview', false);
 }
 
 function initProjectProfitDetailPage() {
@@ -3343,12 +3385,18 @@ function initOrdersPage() {
   let projectsList = [];
   let suppliersList = [];
   let activeFilterMode = 'all'; // 'all' | 'supplier' | 'project' | 'date'
+  let activeOrderTab = 'delivered';
   let isSubmitting = false;
   let editingOrder = null;
 
   const el = {
     alert: getEl('pageAlert'),
     tabs: document.querySelectorAll('#orderFilterTabs .filter-chip'),
+    orderTabs: document.querySelectorAll('[data-order-tab]'),
+    deliveredPanel: getEl('deliveredOrdersPanel'),
+    pendingPanel: getEl('pendingOrdersPanel'),
+    pendingGroupBy: getEl('pendingOrderGroupBy'),
+    deliveredFilters: getEl('deliveredOrderFilters'),
     filterSupplier: getEl('filterSupplier'),
     filterProject: getEl('filterProject'),
     filterDateRange: getEl('filterDateRange'),
@@ -3357,12 +3405,17 @@ function initOrdersPage() {
     refreshBtn: getEl('refreshOrdersBtn'),
     tableWrap: getEl('orderTableWrap'),
     tbody: getEl('orderTableBody'),
-    empty: getEl('emptyOrderState'),
+    deliveredEmpty: getEl('deliveredOrderEmpty'),
+    pendingTableWrap: getEl('pendingOrderTableWrap'),
+    pendingTbody: getEl('pendingOrderTableBody'),
+    pendingEmpty: getEl('pendingOrderEmpty'),
     modal: getEl('editOrderModal'),
     closeModalBtn: getEl('closeEditOrderModalBtn'),
     cancelModalBtn: getEl('cancelEditOrderBtn'),
     editForm: getEl('editOrderForm'),
     editOrderId: getEl('editOrderId'),
+    editOrderSupplier: getEl('editOrderSupplier'),
+    editOrderContent: getEl('editOrderContent'),
     editOrderValue: getEl('editOrderValue'),
     editOrderProject: getEl('editOrderProject'),
     editOrderDate: getEl('editOrderDate'),
@@ -3517,7 +3570,9 @@ function initOrdersPage() {
     const selectedSupplier = (el.filterSupplier?.value || '').trim();
     const selectedProject = (el.filterProject?.value || '').trim();
 
-    const filtered = ordersData.filter((item) => {
+    const deliveredOrders = ordersData.filter((item) => Boolean(normalizeDateISO(item.delivery_date)));
+    const pendingOrders = ordersData.filter((item) => !normalizeDateISO(item.delivery_date));
+    const filteredDelivered = deliveredOrders.filter((item) => {
       if (activeFilterMode === 'supplier' && selectedSupplier) {
         if (item.supplier !== selectedSupplier) return false;
       } else if (selectedSupplier && item.supplier !== selectedSupplier) {
@@ -3533,22 +3588,23 @@ function initOrdersPage() {
       return matchOrderDateFilter(item);
     });
 
+    const showingPending = activeOrderTab === 'pending';
+    const visibleOrders = showingPending ? pendingOrders : filteredDelivered;
     if (el.countText) {
-      el.countText.textContent = `Hiển thị ${filtered.length} đơn hàng`;
+      el.countText.textContent = showingPending
+        ? `Hiển thị ${visibleOrders.length} đơn hàng đang chờ`
+        : `Hiển thị ${visibleOrders.length} đơn hàng đã giao`;
     }
 
-    if (filtered.length === 0) {
-      if (el.tbody) el.tbody.innerHTML = '';
-      el.tableWrap?.classList.add('hidden');
-      el.empty?.classList.remove('hidden');
-      return;
-    }
+    el.deliveredFilters?.classList.toggle('hidden', showingPending);
+    el.deliveredPanel?.toggleAttribute('hidden', showingPending);
+    el.pendingPanel?.toggleAttribute('hidden', !showingPending);
 
-    el.empty?.classList.add('hidden');
-    el.tableWrap?.classList.remove('hidden');
-    if (!el.tbody) return;
-
-    el.tbody.innerHTML = filtered
+    const deliveredHasOrders = filteredDelivered.length > 0;
+    el.tableWrap?.classList.toggle('hidden', showingPending || !deliveredHasOrders);
+    el.deliveredEmpty?.classList.toggle('hidden', showingPending || deliveredHasOrders);
+    if (el.tbody) {
+      el.tbody.innerHTML = filteredDelivered
       .map((item) => {
         const deliveryDisplay = item.delivery_date
           ? formatShortDateVN(normalizeDateISO(item.delivery_date) || item.delivery_date)
@@ -3584,15 +3640,80 @@ function initOrdersPage() {
         `;
       })
       .join('');
+      bindOrderRowActions(el.tbody);
+    }
 
-    el.tbody.querySelectorAll('.icon-btn.edit').forEach((btn) => {
+    const pendingHasOrders = pendingOrders.length > 0;
+    el.pendingTableWrap?.classList.toggle('hidden', !showingPending || !pendingHasOrders);
+    el.pendingEmpty?.classList.toggle('hidden', !showingPending || pendingHasOrders);
+    if (!el.pendingTbody) return;
+
+    const groupField = el.pendingGroupBy?.value === 'project_name' ? 'project_name' : 'supplier';
+    const groupTitle = groupField === 'supplier' ? 'Nhà cung cấp' : 'Công trình';
+    const groupedOrders = new Map();
+    pendingOrders.forEach((item) => {
+      const label = String(item[groupField] || '').trim() || 'Chưa xác định';
+      const key = label.toLocaleLowerCase('vi');
+      if (!groupedOrders.has(key)) groupedOrders.set(key, { label, items: [] });
+      groupedOrders.get(key).items.push(item);
+    });
+
+    el.pendingTbody.innerHTML = [...groupedOrders.values()]
+      .sort((a, b) => a.label.localeCompare(b.label, 'vi', { sensitivity: 'base' }))
+      .map(({ label, items }) => `
+        <tr class="order-group-row">
+          <td colspan="6">${groupTitle}: ${escapeHtml(label)} <span>(${items.length} đơn)</span></td>
+        </tr>
+        ${items.map((item) => {
+          const invoiceUrl = getSafeInvoiceUrl(item.invoice_link);
+          const invoiceLink = invoiceUrl
+            ? `<a href="${escapeHtml(invoiceUrl)}" target="_blank" rel="noopener noreferrer">Mở hóa đơn ↗</a>`
+            : '--';
+          const orderDate = item.order_date
+            ? formatShortDateVN(normalizeDateISO(item.order_date) || item.order_date)
+            : '--';
+
+          return `
+            <tr>
+              <td class="col-supplier">${escapeHtml(item.supplier || '--')}</td>
+              <td class="col-content">${escapeHtml(item.order_content || '--')}</td>
+              <td>${escapeHtml(item.project_name || '--')}</td>
+              <td>${invoiceLink}</td>
+              <td class="col-date">${escapeHtml(orderDate)}</td>
+              <td class="col-actions">
+                <div class="row-actions">
+                  <button type="button" class="icon-btn edit" data-id="${escapeHtml(item.id)}"
+                    title="Chỉnh sửa đơn hàng" aria-label="Chỉnh sửa đơn hàng" ${isSubmitting ? 'disabled' : ''}>✎</button>
+                  <button type="button" class="icon-btn delete" data-id="${escapeHtml(item.id)}"
+                    title="Xóa đơn hàng" aria-label="Xóa đơn hàng" ${isSubmitting ? 'disabled' : ''}>🗑</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('')}
+      `)
+      .join('');
+    bindOrderRowActions(el.pendingTbody);
+  }
+
+  function getSafeInvoiceUrl(rawUrl) {
+    try {
+      const url = new URL(String(rawUrl || '').trim());
+      return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function bindOrderRowActions(tbody) {
+    tbody.querySelectorAll('.icon-btn.edit').forEach((btn) => {
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
         openEditOrderModal(btn.dataset.id);
       });
     });
 
-    el.tbody.querySelectorAll('.icon-btn.delete').forEach((btn) => {
+    tbody.querySelectorAll('.icon-btn.delete').forEach((btn) => {
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
         handleDeleteOrder(btn.dataset.id);
@@ -3635,6 +3756,8 @@ function initOrdersPage() {
       el.editOrderProject.value = '';
     }
 
+    el.editOrderSupplier.value = item.supplier || '';
+    el.editOrderContent.value = item.order_content || '';
     el.editOrderId.value = item.id || '';
     const amt = Number(item.total_amount) || 0;
     el.editOrderValue.value = amt > 0 ? amt.toLocaleString('vi-VN') : '0';
@@ -3714,8 +3837,11 @@ function initOrdersPage() {
       console.error('loadOrdersAndInit error:', err);
       if (el.countText) el.countText.textContent = 'Hiển thị 0 đơn hàng';
       if (el.tbody) el.tbody.innerHTML = '';
+      if (el.pendingTbody) el.pendingTbody.innerHTML = '';
       el.tableWrap?.classList.add('hidden');
-      el.empty?.classList.add('hidden');
+      el.pendingTableWrap?.classList.add('hidden');
+      el.deliveredEmpty?.classList.add('hidden');
+      el.pendingEmpty?.classList.add('hidden');
       showAlert('error', `Lỗi tải đơn hàng: ${err.message || err}`);
     }
   }
@@ -3763,14 +3889,16 @@ function initOrdersPage() {
     e.preventDefault();
     if (isSubmitting || !editingOrder) return;
 
+    const supplier = el.editOrderSupplier.value.trim();
+    const orderContent = el.editOrderContent.value.trim();
     const amount = parseVND(el.editOrderValue.value);
     const orderDate = el.editOrderDate.value;
     const deliveryDate = el.editDeliveryDate.value;
     const projectName = el.editOrderProject.value.trim();
     const invoiceLink = el.editInvoiceLink.value.trim();
 
-    if (!orderDate) {
-      alert('Vui lòng chọn ngày đặt.');
+    if (!supplier || !orderContent || !orderDate) {
+      showAlert('error', 'Vui lòng nhập nhà cung cấp, nội dung đơn hàng và ngày đặt.');
       return;
     }
 
@@ -3789,6 +3917,10 @@ function initOrdersPage() {
       const result = await postJson({
         action: 'updateOrder',
         id: el.editOrderId.value.trim(),
+        NhaCungCap: supplier,
+        supplier,
+        NoiDung: orderContent,
+        order_content: orderContent,
         GiaTri: amount,
         total_amount: amount,
         CongTrinh: projectName,
@@ -3845,6 +3977,19 @@ function initOrdersPage() {
       }
     });
   });
+
+  el.orderTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      activeOrderTab = tab.dataset.orderTab === 'pending' ? 'pending' : 'delivered';
+      el.orderTabs.forEach((orderTab) => {
+        const isActive = orderTab === tab;
+        orderTab.classList.toggle('active', isActive);
+        orderTab.setAttribute('aria-selected', String(isActive));
+      });
+      renderOrders();
+    });
+  });
+  el.pendingGroupBy?.addEventListener('change', renderOrders);
 
   el.filterSupplier?.addEventListener('change', renderOrders);
   el.filterProject?.addEventListener('change', renderOrders);
@@ -5341,6 +5486,12 @@ function initCustomerDebtDetailPage() {
   if (getEl('accountTable'))     return initFinancePage();
   if (getEl('detailTable'))      return initAccountDetailPage();
   if (getEl('transferForm'))     return initTransferPage();
+  if (getEl('projectsOverviewPanel') && getEl('projectsProfitPanel')) {
+    initProjectManagementTabs();
+    initProjectsPage();
+    initProjectProfitPage();
+    return;
+  }
   if (getEl('projectProfitTableBody')) return initProjectProfitPage();
   if (getEl('projectProfitDetailPage')) return initProjectProfitDetailPage();
   if (getEl('projectTableBody'))      return initProjectsPage();
