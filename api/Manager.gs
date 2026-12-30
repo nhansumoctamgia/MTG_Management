@@ -374,14 +374,15 @@ function ensureRecipientInUsers(recipientName, { address = '', category = '' } =
     return '';
   });
 
-  supplierSheet.appendRow(newRow);
+  writeSupplierRow_(supplierSheet, newRow);
   return true;
 }
 
 function handleInsertExpense(payload) {
   const description = String(payload.description || '').trim();
   const amount = Number(payload.amount) || 0;
-  const recipient = String(payload.recipient || '').trim();
+  const recipientMatch = resolveSupplier_(payload.recipient);
+  const recipient = recipientMatch.name;
   const accountName = String(payload.account_name || '').trim();
   const expenseDate = String(payload.expense_date || '').trim() ||
     Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd');
@@ -425,9 +426,9 @@ function handleInsertExpense(payload) {
 
   return jsonResponse({
     status: 'success',
-    message: isNewRecipientAdded
+    message: (isNewRecipientAdded
       ? `Đã lưu khoản chi và thêm "${recipient}" vào danh sách Nhà Cung Cấp.`
-      : 'Đã lưu khoản chi thành công!',
+      : 'Đã lưu khoản chi thành công!') + supplierNote_(payload.recipient, recipientMatch),
     data: {
       id: expenseId,
       is_new_recipient_added: isNewRecipientAdded
@@ -916,7 +917,7 @@ function handleUpdateAccountTransaction(payload) {
   } else {
     setByAliases(['ngày chi', 'ngaychi', 'expense_date', 'date', 'ngay'], newDate);
     setByAliases(['tháng/năm', 'thangnam', 'month_year'], formatMonthYear(newDate));
-    setByAliases(['người nhận', 'nguoinhan', 'recipient', 'nhacungcap', 'supplier'], newRecipient);
+    setByAliases(['người nhận', 'nguoinhan', 'recipient', 'nhacungcap', 'supplier'], resolveSupplier_(newRecipient).name);
     setByAliases(['giatri', 'amount', 'sotien', 'mucchi', 'giá trị', 'mức chi', 'số tiền'], newAmount);
     setByAliases(['nội dung', 'noidung', 'description', 'content', 'ghichu', 'ghi chú'], newContent);
   }

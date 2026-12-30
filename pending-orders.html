@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Đơn hàng đang chờ nhận</title>
+  <meta name="theme-color" content="#1a73e8" />
+  <style>
+    :root {
+      --bg: #f4f6f9; --card: #fff; --primary: #1a73e8; --danger: #dc2626;
+      --text: #1f2937; --muted: #6b7280; --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+    .container {
+      max-width: 1200px; margin: 0 auto; padding: 20px; background: var(--card);
+      border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.06);
+    }
+    .header-bar, .header-actions, .list-meta, .row-actions {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .header-bar { margin-bottom: 16px; }
+    .header-actions { justify-content: flex-end; }
+    h1 { margin: 0; font-size: 20px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px;
+      background: #f8fafc; color: var(--text); font-size: 13px; font-weight: 600;
+      text-decoration: none; cursor: pointer; white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--primary); background: #eff6ff; color: var(--primary); }
+    .list-meta { margin-bottom: 10px; color: var(--muted); font-size: 13px; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 12px 14px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+    th { background: #f8fafc; color: #374151; font-size: 13px; white-space: nowrap; }
+    tbody tr:last-child td { border-bottom: 0; }
+    td.content-cell { min-width: 280px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    td.supplier-cell { min-width: 180px; font-weight: 700; }
+    td.project-cell { min-width: 180px; }
+    td.actions-cell { width: 90px; }
+    .row-actions { justify-content: flex-end; }
+    .icon-btn {
+      width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
+      border: 1px solid var(--border); border-radius: 7px; background: #fff; color: var(--text);
+      cursor: pointer; font-size: 15px;
+    }
+    .icon-btn.edit:hover { color: var(--primary); border-color: var(--primary); background: #eff6ff; }
+    .icon-btn.delete:hover { color: var(--danger); border-color: var(--danger); background: #fef2f2; }
+    .icon-btn:disabled { opacity: .5; cursor: not-allowed; }
+    .state { padding: 36px 14px; text-align: center; color: var(--muted); font-size: 14px; }
+    .alert { padding: 11px 13px; border-radius: 8px; margin-bottom: 14px; font-size: 13.5px; }
+    .alert.error { color: #991b1b; background: #fef2f2; border: 1px solid #fecaca; }
+    .alert.success { color: #065f46; background: #ecfdf5; border: 1px solid #a7f3d0; }
+    .hidden { display: none !important; }
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 20; display: flex; align-items: center;
+      justify-content: center; padding: 16px; background: rgba(15,23,42,.45);
+    }
+    .modal-card {
+      width: min(620px, 100%); max-height: 92vh; overflow-y: auto;
+      padding: 20px; border-radius: 12px; background: #fff;
+      box-shadow: 0 12px 28px rgba(0,0,0,.2);
+    }
+    .modal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .modal-header h2 { margin: 0; font-size: 18px; }
+    .modal-close { border: 0; background: none; color: var(--muted); font-size: 22px; cursor: pointer; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .form-field { min-width: 0; }
+    .form-field.wide { grid-column: 1 / -1; }
+    .form-field label { display: block; margin-bottom: 5px; color: #374151; font-size: 12.5px; font-weight: 650; }
+    .form-field input, .form-field textarea {
+      width: 100%; padding: 9px 10px; border: 1px solid #d1d5db; border-radius: 8px;
+      color: var(--text); font-size: 14px;
+    }
+    .form-field textarea { min-height: 90px; resize: vertical; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+    .btn-primary { border-color: var(--primary); background: var(--primary); color: #fff; }
+    .btn-primary:disabled { opacity: .6; cursor: not-allowed; }
+    @media (max-width: 640px) {
+      body { padding: 8px; }
+      .container { padding: 14px; }
+      .header-bar { align-items: flex-start; }
+      .header-bar h1 { font-size: 18px; }
+      .form-grid { grid-template-columns: 1fr; }
+      .form-field.wide { grid-column: auto; }
+    }
+  </style>
+</head>
+<body>
+  <main class="container" id="pendingOrdersPage">
+    <header class="header-bar">
+      <h1>Đơn hàng đang chờ nhận</h1>
+      <div class="header-actions">
+        <button type="button" id="refreshPendingOrdersBtn" class="btn">↻ Làm mới</button>
+        <a href="orders.html" class="btn">← Danh sách đơn hàng</a>
+      </div>
+    </header>
+
+    <div id="pendingOrdersAlert" class="alert hidden" role="status" aria-live="polite"></div>
+    <div id="pendingOrdersLoading" class="state">Đang tải đơn hàng...</div>
+    <div class="list-meta">
+      <span id="pendingOrdersCount"></span>
+    </div>
+    <div id="pendingOrdersTableWrap" class="table-wrap hidden">
+      <table>
+        <thead>
+          <tr>
+            <th>Nhà cung cấp</th>
+            <th>Nội dung</th>
+            <th>Công trình</th>
+            <th>Thao tác</th>
+          </tr>
+        </thead>
+        <tbody id="pendingOrdersTableBody"></tbody>
+      </table>
+    </div>
+    <div id="pendingOrdersEmpty" class="state hidden">Không có đơn hàng nào đang chờ nhận.</div>
+  </main>
+
+  <div id="pendingOrderEditModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pendingOrderEditTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="pendingOrderEditTitle">Chỉnh sửa đơn hàng</h2>
+        <button type="button" id="closePendingOrderEditBtn" class="modal-close" aria-label="Đóng">×</button>
+      </div>
+      <form id="pendingOrderEditForm">
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="pendingEditSupplier">Nhà cung cấp *</label>
+            <input id="pendingEditSupplier" type="text" required />
+          </div>
+          <div class="form-field">
+            <label for="pendingEditCategory">Phân loại</label>
+            <input id="pendingEditCategory" type="text" />
+          </div>
+          <div class="form-field wide">
+            <label for="pendingEditContent">Nội dung *</label>
+            <textarea id="pendingEditContent" required></textarea>
+          </div>
+          <div class="form-field">
+            <label for="pendingEditProject">Công trình</label>
+            <input id="pendingEditProject" type="text" />
+          </div>
+          <div class="form-field">
+            <label for="pendingEditAmount">Giá trị *</label>
+            <input id="pendingEditAmount" type="text" inputmode="numeric" required />
+          </div>
+          <div class="form-field">
+            <label for="pendingEditOrderDate">Ngày đặt *</label>
+            <input id="pendingEditOrderDate" type="date" required />
+          </div>
+          <div class="form-field">
+            <label for="pendingEditDeliveryDate">Ngày nhận</label>
+            <input id="pendingEditDeliveryDate" type="date" />
+          </div>
+          <div class="form-field wide">
+            <label for="pendingEditInvoiceLink">Link hóa đơn</label>
+            <input id="pendingEditInvoiceLink" type="url" />
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="cancelPendingOrderEditBtn" class="btn">Hủy</button>
+          <button type="submit" id="savePendingOrderEditBtn" class="btn btn-primary">Lưu thay đổi</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="attendance.js"></script>
+</body>
+</html>

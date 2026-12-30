@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bảng lương</title>
+  <meta name="theme-color" content="#1a73e8" />
+  <style>
+    :root { --bg:#f4f6f9; --card:#fff; --primary:#1a73e8; --danger:#dc2626; --text:#1f2937; --muted:#6b7280; --border:#e5e7eb; }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+    .container { max-width: 1200px; margin: 0 auto; padding: 20px; background: var(--card); border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+    .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    .group { display: flex; gap: 8px; flex-wrap: wrap; }
+    h1 { margin: 0; font-size: 20px; }
+    h2 { margin: 0 0 12px; font-size: 17px; }
+    .btn { padding: 9px 13px; border: 1px solid var(--border); border-radius: 8px; background: #f8fafc; color: var(--text); font-size: 13.5px; font-weight: 600; text-decoration: none; cursor: pointer; white-space: nowrap; }
+    .btn:hover { border-color: var(--primary); color: var(--primary); }
+    .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn.danger { color: var(--danger); }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+    input[type=search], input[type=text], select { width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 15px; background: #fff; }
+    input[type=number] { width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 15px; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 11px 9px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { background: #f8fafc; font-size: 13px; white-space: nowrap; }
+    tbody tr:last-child td { border-bottom: 0; }
+    .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .name { font-weight: 700; min-width: 150px; }
+    .note { color: var(--muted); font-size: 12.5px; font-weight: 400; }
+    .alert { padding: 11px 13px; border-radius: 8px; margin-bottom: 14px; font-size: 14px; }
+    .alert.error { background: #fef2f2; color: #991b1b; }
+    .alert.success { background: #ecfdf5; color: #065f46; }
+    .state { padding: 30px; text-align: center; color: var(--muted); }
+    [hidden] { display: none !important; }
+    .alert.warn { background: #fffbeb; color: #92400e; }
+    .pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; background: #fef3c7; color: #92400e; }
+    .pill.done { background: #d1fae5; color: #065f46; }
+    .warn-text { color: #b45309; font-size: 12.5px; font-weight: 400; }
+    #listWrap th, #listWrap td { padding-left: 7px; padding-right: 7px; }
+    #listWrap .btn { padding: 7px 9px; }
+    #listWrap .name { min-width: 140px; }
+    .month { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+    .month select { width: auto; min-width: 90px; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 15px; }
+    .month input[type=number] { width: 96px; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 15px; }
+    .total td { font-weight: 700; background: #f8fafc; }
+    .name a { color: var(--primary); text-decoration: none; }
+    .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; align-items: start; margin-bottom: 20px; }
+    .field { display: block; margin-bottom: 12px; font-size: 13.5px; font-weight: 600; }
+    .field input { margin-top: 5px; font-weight: 400; }
+    h2 { margin-top: 6px; }
+    @media (max-width: 600px) { body { padding: 8px; } .container { padding: 14px; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="bar">
+      <h1 id="title">Bảng lương</h1>
+      <a class="btn" id="backLink" href="index.html">← Trang chủ</a>
+    </div>
+    <div id="alert" class="alert" role="status" hidden></div>
+    <div id="state" class="state">Đang tải...</div>
+
+    <section id="listView" hidden>
+      <div class="bar">
+        <label class="month">
+          <span>Tháng</span>
+          <select id="monthNumber" aria-label="Tháng bảng lương">
+            <option value="01">1</option><option value="02">2</option><option value="03">3</option>
+            <option value="04">4</option><option value="05">5</option><option value="06">6</option>
+            <option value="07">7</option><option value="08">8</option><option value="09">9</option>
+            <option value="10">10</option><option value="11">11</option><option value="12">12</option>
+          </select>
+          <span>năm</span>
+          <input id="monthYear" type="number" min="1900" max="9999" step="1" aria-label="Năm bảng lương" />
+        </label>
+        <input id="month" type="hidden" />
+        <div class="group">
+          <button class="btn primary" id="approveAllBtn" type="button" disabled>Duyệt toàn bộ</button>
+          <button class="btn primary" id="approveSelectedBtn" type="button" hidden></button>
+          <button class="btn" id="calculateBtn" type="button">Tính lương từ chấm công</button>
+        </div>
+      </div>
+      <div id="listNote" class="alert warn" hidden></div>
+      <div id="empty" class="state" hidden></div>
+      <div id="listWrap" class="table-wrap" hidden>
+        <table>
+          <thead><tr>
+            <th><input id="selectAllRows" type="checkbox" aria-label="Chọn tất cả dòng đủ điều kiện duyệt" /></th>
+            <th>Nhân viên</th><th class="num">Số công</th><th class="num">Tăng ca</th>
+            <th class="num">Tổng lương</th><th class="num">Âm lương<br />tháng cũ</th><th class="num">Đã ứng</th><th class="num">Còn phải trả</th><th>Trạng thái</th><th></th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="detailView" hidden></section>
+  </div>
+  <script src="attendance.js"></script>
+  <script src="payroll.js"></script>
+</body>
+</html>

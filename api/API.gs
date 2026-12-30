@@ -3,9 +3,16 @@ function doGet(e) {
     const params = (e && e.parameter) || {};
     const action = params.action || 'getByDate';
 
+    // ─── Màn hình Bảng lương ───
+    const payrollGet = handlePayrollGet_(action, params);
+    if (payrollGet) return payrollGet;
+
     if (action === 'getFinanceInitData') {
       return handleGetFinanceInitData();
     }
+
+    if (action === 'getSuppliers') return handleGetSuppliers();
+    if (action === 'getSupplierHistory') return handleGetSupplierHistory();
 
     if (action === 'getAccountBalances') {
       return handleGetAccountBalances();
@@ -169,6 +176,10 @@ function doPost(e) {
     const payload = JSON.parse(rawBody);
     const action = payload.action || '';
 
+    // ─── Màn hình Bảng lương ───
+    const payrollPost = handlePayrollPost_(action, payload);
+    if (payrollPost) return payrollPost;
+
     if (action === 'insertExpense') {
       return handleInsertExpense(payload);
     }
@@ -222,6 +233,14 @@ function doPost(e) {
     if (action === 'recalculateDebtsSummary') {
       return handleRecalculateDebtsSummary(payload);
     }
+
+    // ─── Màn hình Nhà cung cấp ───
+    if (action === 'updateSupplier') return handleUpdateSupplier(payload);
+    if (action === 'deleteSupplier') return handleDeleteSupplier(payload);
+    if (action === 'deleteSuppliers') return handleDeleteSuppliers(payload);
+    if (action === 'mergeSuppliers') return handleMergeSuppliers(payload);
+    if (action === 'mergeAllSupplierDuplicates') return handleMergeAllSupplierDuplicates(payload);
+    if (action === 'undoSupplierChange') return handleUndoSupplierChange(payload);
 
     // ─── Mặc định: Lưu chấm công ───
     const employeeName = (payload.employee_name || '').trim();
@@ -297,6 +316,8 @@ function doPost(e) {
   } catch (err) {
     return jsonResponse({ status: 'error', message: err.toString() });
   } finally {
+    // Ghi xong hẳn rồi mới nhả khóa, để người nhập kế tiếp thấy ngay nhà cung cấp vừa thêm.
+    SpreadsheetApp.flush();
     lock.releaseLock();
   }
 }

@@ -109,6 +109,8 @@ function handleInsertOrder(payload) {
   }
 
   const sheet = getOrCreateOrdersSheet();
+  const supplierMatch = resolveSupplier_(supplier);
+  const supplierName = supplierMatch.name;
   const orderId = 'ORD_' + Date.now();
 
   let invoiceLink = String(payload.LinkHoaDoan || payload.invoice_link || '').trim();
@@ -121,7 +123,7 @@ function handleInsertOrder(payload) {
     orderDate,
     deliveryDate,
     monthYear,
-    supplier,
+    supplierName,
     content,
     amount,
     projectName,
@@ -132,12 +134,12 @@ function handleInsertOrder(payload) {
   ]);
 
   if (typeof ensureRecipientInUsers === 'function') {
-    ensureRecipientInUsers(supplier, { category });
+    ensureRecipientInUsers(supplierName, { category });
   }
 
   return jsonResponse({
     status: 'success',
-    message: 'Đã tạo đơn hàng thành công!',
+    message: 'Đã tạo đơn hàng thành công!' + supplierNote_(supplier, supplierMatch),
     data: {
       id: orderId,
       LinkHoaDoan: invoiceLink
@@ -162,7 +164,7 @@ function handleInsertOrdersBatch(payload) {
   const validationErrors = [];
   const orders = inputOrders.map((input, index) => {
     const order = input && typeof input === 'object' ? input : {};
-    const supplier = String(order.supplier || order.NhaCungCap || '').trim();
+    const supplier = resolveSupplier_(order.supplier || order.NhaCungCap).name;
     const content = String(order.order_content || order.NoiDung || '').trim();
     const amount = parseSheetNumber(order.total_amount ?? order.GiaTri ?? 0);
     const projectName = String(order.project_name || order.CongTrinh || '').trim();
@@ -311,8 +313,20 @@ function handleUpdateOrder(payload) {
   if (orderDate) sheet.getRange(targetRow, 2).setValue(orderDate);
   sheet.getRange(targetRow, 3).setValue(deliveryDate);
   if (monthYear) sheet.getRange(targetRow, 4).setValue(monthYear);
+  if (Object.prototype.hasOwnProperty.call(payload, 'NhaCungCap') ||
+      Object.prototype.hasOwnProperty.call(payload, 'supplier')) {
+    sheet.getRange(targetRow, 5).setValue(resolveSupplier_(payload.NhaCungCap ?? payload.supplier).name);
+  }
+  if (Object.prototype.hasOwnProperty.call(payload, 'NoiDung') ||
+      Object.prototype.hasOwnProperty.call(payload, 'order_content')) {
+    sheet.getRange(targetRow, 6).setValue(String(payload.NoiDung ?? payload.order_content ?? '').trim());
+  }
   sheet.getRange(targetRow, 7).setValue(amount);
   sheet.getRange(targetRow, 8).setValue(projectName);
+  if (Object.prototype.hasOwnProperty.call(payload, 'PhanLoai') ||
+      Object.prototype.hasOwnProperty.call(payload, 'category')) {
+    sheet.getRange(targetRow, 9).setValue(String(payload.PhanLoai ?? payload.category ?? '').trim());
+  }
   sheet.getRange(targetRow, 10).setValue(invoiceLink);
 
   return jsonResponse({
