@@ -50,6 +50,31 @@
     .header-actions { display: flex; gap: 8px; align-items: center; }
     .btn-add.btn-add-secondary { background: #f8fafc; border: 1px solid var(--border); color: var(--text); }
     .btn-add.btn-add-secondary:hover { background: #eff6ff; border-color: var(--primary); color: var(--primary); }
+    .order-tabs {
+      display: flex; gap: 6px; margin-bottom: 14px; padding: 4px;
+      border-radius: 10px; background: #f1f5f9;
+    }
+    .order-tab {
+      flex: 1; padding: 10px 12px; border: 0; border-radius: 8px;
+      background: transparent; color: var(--muted); font-size: 14px;
+      font-weight: 600; cursor: pointer;
+    }
+    .order-tab.active {
+      background: #fff; color: var(--primary);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+    }
+    .pending-group-control {
+      display: flex; align-items: center; justify-content: flex-end;
+      gap: 8px; margin-bottom: 10px; color: var(--muted); font-size: 13px;
+    }
+    .pending-group-control select {
+      width: auto; min-width: 180px; padding: 7px 10px;
+      border: 1px solid var(--input-border); border-radius: 8px;
+      background: #fff; color: var(--text); font-size: 13px;
+    }
+    .order-table .order-group-row td {
+      background: #eff6ff; color: var(--text); font-weight: 700;
+    }
 
     /* Banner thông báo */
     .alert-box {
@@ -180,12 +205,15 @@
       margin-bottom: 5px; color: #374151;
     }
     .form-field input,
-    .form-field select {
+    .form-field select,
+    .form-field textarea {
       width: 100%; padding: 9px 10px; border: 1px solid var(--input-border);
       border-radius: 8px; font-size: 14px; background: #fff; color: var(--text);
     }
+    .form-field textarea { min-height: 78px; resize: vertical; }
     .form-field input:focus,
-    .form-field select:focus {
+    .form-field select:focus,
+    .form-field textarea:focus {
       outline: none; border-color: var(--primary);
     }
     .input-action-row {
@@ -233,7 +261,6 @@
         <h1>Danh sách đơn hàng</h1>
       </div>
       <div class="header-actions">
-        <a href="pending-orders.html" class="btn-add btn-add-secondary">Đơn chờ nhận</a>
         <a href="order-add.html" class="btn-add btn-add-secondary">+ Tạo đơn</a>
         <a href="order-batch-add.html" class="btn-add">+ Tạo nhiều đơn</a>
       </div>
@@ -241,7 +268,15 @@
 
     <div id="pageAlert" class="alert-box"></div>
 
-    <div class="filter-box">
+    <div class="order-tabs" role="tablist" aria-label="Trạng thái đơn hàng">
+      <button type="button" class="order-tab active" id="deliveredOrdersTab" role="tab"
+        aria-selected="true" aria-controls="deliveredOrdersPanel" data-order-tab="delivered">Đã giao</button>
+      <button type="button" class="order-tab" id="pendingOrdersTab" role="tab"
+        aria-selected="false" aria-controls="pendingOrdersPanel" data-order-tab="pending">Đang chờ</button>
+    </div>
+
+    <section id="deliveredOrdersPanel" role="tabpanel" aria-labelledby="deliveredOrdersTab">
+    <div id="deliveredOrderFilters" class="filter-box">
       <div class="filter-tabs" id="orderFilterTabs">
         <button type="button" class="filter-chip active" data-mode="all">Toàn bộ</button>
         <button type="button" class="filter-chip" data-mode="supplier">Nhà cung cấp</button>
@@ -292,9 +327,38 @@
       </table>
     </div>
 
-    <div id="emptyOrderState" class="empty-state hidden">
+    <div id="deliveredOrderEmpty" class="empty-state hidden">
       Không tìm thấy đơn hàng nào phù hợp.
     </div>
+    </section>
+
+    <section id="pendingOrdersPanel" role="tabpanel" aria-labelledby="pendingOrdersTab" hidden>
+      <div class="pending-group-control">
+        <label for="pendingOrderGroupBy">Nhóm theo</label>
+        <select id="pendingOrderGroupBy">
+          <option value="supplier">Nhà cung cấp</option>
+          <option value="project_name">Công trình</option>
+        </select>
+      </div>
+      <div id="pendingOrderTableWrap" class="table-wrap hidden">
+        <table class="order-table">
+          <thead>
+            <tr>
+              <th>Nhà cung cấp</th>
+              <th>Nội dung đơn hàng</th>
+              <th>Công trình</th>
+              <th>Link hóa đơn</th>
+              <th>Ngày đặt hàng</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="pendingOrderTableBody"></tbody>
+        </table>
+      </div>
+      <div id="pendingOrderEmpty" class="empty-state hidden">
+        Không có đơn hàng đang chờ nhận.
+      </div>
+    </section>
   </div>
 
   <!-- Màn hình / Modal Chỉnh sửa đơn hàng -->
@@ -307,6 +371,16 @@
 
       <form id="editOrderForm">
         <input type="hidden" id="editOrderId" />
+
+        <div class="form-field">
+          <label for="editOrderSupplier">Nhà cung cấp</label>
+          <input type="text" id="editOrderSupplier" required />
+        </div>
+
+        <div class="form-field">
+          <label for="editOrderContent">Nội dung đơn hàng</label>
+          <textarea id="editOrderContent" required></textarea>
+        </div>
 
         <div class="form-field">
           <label for="editOrderValue">Giá trị</label>

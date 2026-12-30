@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Danh sách công trình</title>
+  <title>Công trình</title>
   <meta name="theme-color" content="#1a73e8" />
   <style>
     :root {
@@ -20,7 +20,7 @@
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
     .container {
-      max-width: 760px; margin: 0 auto; background: var(--card);
+      max-width: 1200px; margin: 0 auto; background: var(--card);
       border-radius: 12px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.06);
     }
 
@@ -224,6 +224,61 @@
     }
     .btn-primary:hover:not(:disabled) { background: #1557b0; }
     .btn-primary:disabled { opacity: 0.65; cursor: not-allowed; }
+
+    .main-tabs {
+      display: flex; gap: 6px; margin-bottom: 16px; padding: 4px;
+      border-radius: 10px; background: #f1f5f9;
+    }
+    .main-tab {
+      flex: 1; padding: 10px 12px; border: 0; border-radius: 8px;
+      background: transparent; color: var(--muted); font-size: 14px;
+      font-weight: 600; cursor: pointer;
+    }
+    .main-tab.active {
+      background: #fff; color: var(--primary);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+    }
+    .profit-filters {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px; padding: 12px; margin-bottom: 12px;
+      border: 1px solid var(--border); border-radius: 10px; background: #f8fafc;
+    }
+    .profit-filters label {
+      display: block; margin-bottom: 5px; font-size: 12px;
+      font-weight: 700; color: #374151;
+    }
+    .profit-filters select, .profit-filters input {
+      width: 100%; min-width: 0; padding: 8px 10px;
+      border: 1px solid #d1d5db; border-radius: 8px; background: #fff;
+      color: var(--text); font-size: 13px;
+    }
+    .profit-table-wrap {
+      max-height: calc(100vh - 260px); overflow: auto;
+      border: 1px solid var(--border); border-radius: 10px;
+    }
+    .profit-table {
+      width: 100%; border-collapse: separate; border-spacing: 0;
+      font-size: 13px; white-space: nowrap;
+    }
+    .profit-table th, .profit-table td {
+      padding: 10px; border-bottom: 1px solid var(--border); text-align: left;
+    }
+    .profit-table th { position: sticky; top: 0; z-index: 1; background: #f8fafc; color: #374151; }
+    .profit-table th:first-child, .profit-table td:first-child { position: sticky; left: 0; }
+    .profit-table th:first-child { z-index: 3; }
+    .profit-table td:first-child { z-index: 2; background: #fff; }
+    .profit-table tbody tr:last-child td { border-bottom: 0; }
+    .profit-table .num { text-align: right; }
+    .profit-table .name a { color: var(--primary); font-weight: 700; text-decoration: none; }
+    .profit-table .name a:hover { text-decoration: underline; }
+    .profit-value { color: var(--success); font-weight: 700; }
+    .profit-value.loss { color: var(--danger); }
+    .profit-state { padding: 20px 12px; color: var(--muted); text-align: center; }
+    .profit-state.error { color: #991b1b; background: #fef2f2; border-radius: 8px; }
+    @media (max-width: 700px) {
+      .profit-filters { grid-template-columns: 1fr; }
+      .profit-table-wrap { max-height: calc(100vh - 340px); }
+    }
   </style>
 </head>
 <body>
@@ -236,6 +291,14 @@
       <a href="project-add.html" class="btn-add">+ Thêm công trình</a>
     </div>
 
+    <div class="main-tabs" role="tablist" aria-label="Màn hình công trình">
+      <button type="button" class="main-tab active" id="projectsOverviewTab" role="tab"
+        aria-selected="true" aria-controls="projectsOverviewPanel" data-main-tab="overview">Tổng quan</button>
+      <button type="button" class="main-tab" id="projectsProfitTab" role="tab"
+        aria-selected="false" aria-controls="projectsProfitPanel" data-main-tab="profit">Lợi nhuận</button>
+    </div>
+
+    <section id="projectsOverviewPanel" role="tabpanel" aria-labelledby="projectsOverviewTab">
     <div id="pageAlert" class="alert-box"></div>
 
     <div class="filter-box">
@@ -294,6 +357,52 @@
     <div id="emptyProjectState" class="empty-state hidden">
       Không tìm thấy công trình nào phù hợp.
     </div>
+    </section>
+
+    <section id="projectsProfitPanel" role="tabpanel" aria-labelledby="projectsProfitTab" hidden>
+      <div id="projectProfitLoading" class="profit-state">Đang tải dữ liệu lợi nhuận...</div>
+      <div id="projectProfitError" class="profit-state error hidden" role="alert"></div>
+      <div id="projectProfitFilters" class="profit-filters hidden">
+        <div>
+          <label for="projectProfitCustomerFilter">Khách hàng</label>
+          <input id="projectProfitCustomerFilter" type="search" list="projectProfitCustomerSuggestions" placeholder="Tất cả khách hàng..." />
+          <datalist id="projectProfitCustomerSuggestions"></datalist>
+        </div>
+        <div>
+          <label for="projectProfitAddressFilter">Địa chỉ công trình</label>
+          <input id="projectProfitAddressFilter" type="search" list="projectProfitAddressSuggestions" placeholder="Nhập địa chỉ cần lọc..." />
+          <datalist id="projectProfitAddressSuggestions"></datalist>
+        </div>
+        <div>
+          <label for="projectProfitSort">Sắp xếp</label>
+          <select id="projectProfitSort">
+            <option value="">Mặc định</option>
+            <option value="status-asc">Trạng thái (A → Z)</option>
+            <option value="status-desc">Trạng thái (Z → A)</option>
+            <option value="profit-desc">% lợi nhuận (cao → thấp)</option>
+            <option value="profit-asc">% lợi nhuận (thấp → cao)</option>
+          </select>
+        </div>
+      </div>
+      <div id="projectProfitEmpty" class="profit-state hidden">Không có công trình phù hợp bộ lọc.</div>
+      <div id="projectProfitTableWrap" class="profit-table-wrap hidden">
+        <table class="profit-table">
+          <thead>
+            <tr>
+              <th>Tên công trình</th>
+              <th>Trạng thái</th>
+              <th class="num">Giá trị</th>
+              <th class="num">Nguyên vật liệu</th>
+              <th class="num">Nhân công</th>
+              <th class="num">Phát sinh</th>
+              <th class="num">Lợi nhuận</th>
+              <th class="num">% Lợi nhuận</th>
+            </tr>
+          </thead>
+          <tbody id="projectProfitTableBody"></tbody>
+        </table>
+      </div>
+    </section>
   </div>
 
   <!-- Dialog cập nhật công trình -->
