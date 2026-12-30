@@ -193,9 +193,9 @@ function getCustomersDebtList() {
   const projectCustomerByProjectKey = {};
 
   projects.forEach((p) => {
-    if (!isProjectNotCancelled(p.status) && !p.customer_name) return;
+    if (!isProjectNotCancelled(p.status)) return;
     const custKey = normalizeTextKey(p.customer_name);
-    if (custKey && isProjectNotCancelled(p.status)) {
+    if (custKey) {
       projectValueByCustomerKey[custKey] =
         (projectValueByCustomerKey[custKey] || 0) + (Number(p.total_value) || 0);
     }
@@ -226,19 +226,9 @@ function getCustomersDebtList() {
     if (!name) return;
 
     const key = normalizeTextKey(name);
-    const hasTongCT = r.giatritongcongtrinh !== undefined && String(r.giatritongcongtrinh).trim() !== '';
-    const hasTongTT = r.tongthanhtoan !== undefined && String(r.tongthanhtoan).trim() !== '';
-    const hasConLai = r.conlai !== undefined && String(r.conlai).trim() !== '';
-
-    const totalProjectsValue = hasTongCT
-      ? parseSheetNumber(r.giatritongcongtrinh)
-      : (projectValueByCustomerKey[key] || 0);
-    const totalPaid = hasTongTT
-      ? parseSheetNumber(r.tongthanhtoan)
-      : (paidTotalsByCustomerKey[key] || 0);
-    const remaining = hasConLai
-      ? parseSheetNumber(r.conlai)
-      : (totalProjectsValue - totalPaid);
+    const totalProjectsValue = projectValueByCustomerKey[key] || 0;
+    const totalPaid = paidTotalsByCustomerKey[key] || 0;
+    const remaining = totalProjectsValue - totalPaid;
 
     mapByKey.set(key, {
       id: String(r.id || '').trim(),
@@ -386,7 +376,10 @@ function handleGetCustomerDebtDetail(params) {
   const resolvedKey = normalizeTextKey(resolvedName);
 
   const projects = getProjectsRawForDebts()
-    .filter((p) => normalizeTextKey(p.customer_name) === resolvedKey);
+    .filter((p) =>
+      isProjectNotCancelled(p.status) &&
+      normalizeTextKey(p.customer_name) === resolvedKey
+    );
 
   const customerProjectKeys = new Set(
     projects.map((p) => normalizeTextKey(p.project_name)).filter(Boolean)
@@ -401,7 +394,6 @@ function handleGetCustomerDebtDetail(params) {
     .sort((a, b) => String(b.payment_date || '').localeCompare(String(a.payment_date || '')));
 
   const totalProjectsValue = projects
-    .filter((p) => isProjectNotCancelled(p.status))
     .reduce((sum, p) => sum + (Number(p.total_value) || 0), 0);
   const totalPaid = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
@@ -477,7 +469,11 @@ function handleRecalculateDebtsSummary() {
       vals.forEach((row) => {
         const key = normalizeTextKey(row[nameIdx]);
         if (!key) return;
-        const custProjects = projects.filter((p) => normalizeTextKey(p.customer_name) === key);
+        const custProjects = projects
+          .filter((p) =>
+            isProjectNotCancelled(p.status) &&
+            normalizeTextKey(p.customer_name) === key
+          );
         const projKeys = new Set(custProjects.map((p) => normalizeTextKey(p.project_name)).filter(Boolean));
         const tongCT = custProjects
           .filter((p) => isProjectNotCancelled(p.status))

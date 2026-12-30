@@ -931,7 +931,17 @@ function handleUpdateAccountTransaction(payload) {
 // ─── Helper kiểm tra trạng thái công trình (Lấy tất cả khác "Hủy") ─────────
 function isProjectNotCancelled(statusVal) {
   const st = String(statusVal || '').trim().toLowerCase();
-  return st !== 'hủy' && st !== 'huy';
+  const normalized = st
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd');
+  return ![
+    'huy',
+    'da huy',
+    'cancelled',
+    'canceled',
+    'cancel'
+  ].includes(normalized);
 }
 
 function getOrCreateProjectsSheet() {
