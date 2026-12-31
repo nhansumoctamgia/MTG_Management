@@ -5223,13 +5223,16 @@ function initOrderBatchAddPage() {
         const amount = parseVND(row.querySelector('.batch-amount').value);
         const category = row.querySelector('.batch-category').value.trim();
         const orderDate = row.querySelector('.batch-order-date').value;
-        if (!supplier || !content || amount <= 0 || !category || !orderDate) {
-          throw new Error(`Vui lòng nhập đầy đủ nhà cung cấp, nội dung, giá trị (> 0), phân loại và ngày đặt ở dòng ${index + 1}.`);
+        if (!supplier || !content || !category) {
+          throw new Error(`Vui lòng nhập nhà cung cấp, nội dung và phân loại ở dòng ${index + 1}.`);
+        }
+        if (amount < 0) {
+          throw new Error(`Giá trị ở dòng ${index + 1} không được âm.`);
         }
         orders.push({
           supplier,
           order_content: content,
-          total_amount: amount,
+          total_amount: amount > 0 ? amount : '',
           project_name: row.querySelector('.batch-project').value,
           category,
           order_date: orderDate,

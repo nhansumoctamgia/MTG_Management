@@ -118,7 +118,7 @@
 
     <form id="createOrderBatchForm">
       <div class="toolbar">
-        <p class="hint">Nhập từng đơn theo dòng. Tối đa 50 đơn/lần; ảnh được nén tự động. Nếu tổng ảnh vượt 8 MB, hãy lưu theo nhiều đợt.</p>
+        <p class="hint">Nhập từng đơn theo dòng. Đơn chờ đặt hàng có thể để trống giá trị và ngày đặt. Tối đa 50 đơn/lần; ảnh được nén tự động. Nếu tổng ảnh vượt 8 MB, hãy lưu theo nhiều đợt.</p>
         <div class="header-actions">
           <button type="button" id="refreshBatchOptionsBtn" class="btn">↻ Tải danh sách</button>
           <button type="button" id="addBatchOrderRowBtn" class="btn" disabled>＋ Thêm dòng</button>
@@ -132,10 +132,10 @@
             <tr>
               <th>Nhà cung cấp *</th>
               <th>Nội dung đơn *</th>
-              <th>Giá trị (₫) *</th>
+              <th>Giá trị (₫)</th>
               <th>Công trình</th>
               <th>Phân loại *</th>
-              <th>Ngày đặt *</th>
+              <th>Ngày đặt</th>
               <th>Ngày nhận</th>
               <th>Hóa đơn (ảnh)</th>
               <th>Thao tác</th>
@@ -166,7 +166,7 @@
           <input type="text" class="form-control batch-content" maxlength="300" required aria-label="Nội dung đơn hàng" />
         </td>
         <td>
-          <input type="text" class="form-control amount-input batch-amount" inputmode="numeric" placeholder="0" required aria-label="Tổng giá trị" />
+          <input type="text" class="form-control amount-input batch-amount" inputmode="numeric" placeholder="0" aria-label="Tổng giá trị" />
         </td>
         <td>
           <select class="form-control batch-project" aria-label="Công trình"></select>
@@ -175,7 +175,7 @@
           <select class="form-control batch-category" required aria-label="Phân loại"></select>
         </td>
         <td>
-          <input type="date" class="form-control batch-order-date" required aria-label="Ngày đặt" />
+          <input type="date" class="form-control batch-order-date" aria-label="Ngày đặt" />
         </td>
         <td>
           <input type="date" class="form-control batch-delivery-date" aria-label="Ngày nhận" />

@@ -156,7 +156,6 @@ function handleInsertOrdersBatch(payload) {
     return jsonResponse({ status: 'error', message: 'Mỗi lần chỉ có thể tạo tối đa 50 đơn hàng.' });
   }
 
-  const todayISO = Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd');
   const createdByDefault = String(payload.created_by || 'Admin').trim() || 'Admin';
   const createdAt = typeof formatNowTimestamp === 'function'
     ? formatNowTimestamp()
@@ -169,14 +168,15 @@ function handleInsertOrdersBatch(payload) {
     const amount = parseSheetNumber(order.total_amount ?? order.GiaTri ?? 0);
     const projectName = String(order.project_name || order.CongTrinh || '').trim();
     const category = String(order.category || order.PhanLoai || '').trim();
-    const rawOrderDate = String(order.order_date || order.NgayDat || '').trim() || todayISO;
-    const orderDate = formatSheetDateISO(rawOrderDate);
+    const rawOrderDate = String(order.order_date || order.NgayDat || '').trim();
+    const orderDate = rawOrderDate ? formatSheetDateISO(rawOrderDate) : '';
     const rawDeliveryDate = String(order.delivery_date || order.NgayNhan || '').trim();
     const deliveryDate = rawDeliveryDate ? formatSheetDateISO(rawDeliveryDate) : '';
 
-    if (!supplier || !content || amount <= 0 || !category || !/^\d{4}-\d{2}-\d{2}$/.test(orderDate)) {
+    if (!supplier || !content || amount < 0 || !category ||
+        (rawOrderDate && !/^\d{4}-\d{2}-\d{2}$/.test(orderDate))) {
       validationErrors.push(
-        `Dòng ${index + 1}: cần có nhà cung cấp, nội dung, phân loại, ngày đặt hợp lệ và giá trị lớn hơn 0.`
+        `Dòng ${index + 1}: cần có nhà cung cấp, nội dung, phân loại; giá trị không được âm và ngày đặt (nếu có) phải hợp lệ.`
       );
     }
     if (rawDeliveryDate && !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) {
@@ -191,7 +191,7 @@ function handleInsertOrdersBatch(payload) {
       category,
       orderDate,
       deliveryDate,
-      monthYear: formatMonthYear(orderDate),
+      monthYear: orderDate ? formatMonthYear(orderDate) : '',
       createdBy: String(order.created_by || createdByDefault).trim() || createdByDefault,
       invoiceImage: order.invoice_image || null
     };
@@ -219,7 +219,7 @@ function handleInsertOrdersBatch(payload) {
         order.monthYear,
         order.supplier,
         order.content,
-        order.amount,
+        order.amount > 0 ? order.amount : '',
         order.projectName,
         order.category,
         invoiceLink,
