@@ -319,20 +319,17 @@
       <a href="project-add.html" class="btn-add">+ Thêm công trình</a>
     </div>
 
-    <div class="main-tabs" role="tablist" aria-label="Màn hình công trình">
+    <div class="main-tabs" role="tablist" aria-label="Nhóm công trình">
       <button type="button" class="main-tab active" id="projectsOverviewTab" role="tab"
-        aria-selected="true" aria-controls="projectsOverviewPanel" data-main-tab="overview">Tổng quan</button>
+        aria-selected="true" aria-controls="projectsOverviewPanel" data-main-tab="active">Đang triển khai</button>
       <button type="button" class="main-tab" id="projectsProfitTab" role="tab"
-        aria-selected="false" aria-controls="projectsProfitPanel" data-main-tab="profit">Lợi nhuận</button>
+        aria-selected="false" aria-controls="projectsProfitPanel" data-main-tab="profit">Đã bàn giao</button>
+      <button type="button" class="main-tab" id="projectsConsultingTab" role="tab"
+        aria-selected="false" aria-controls="projectsOverviewPanel" data-main-tab="consulting">Đang tư vấn</button>
     </div>
 
     <section id="projectsOverviewPanel" role="tabpanel" aria-labelledby="projectsOverviewTab">
     <div id="pageAlert" class="alert-box"></div>
-    <div class="filter-tabs" id="projectGroupTabs" role="tablist" aria-label="Nhóm công trình">
-      <button type="button" class="filter-chip active" role="tab" aria-selected="true" data-project-group="active">Đang triển khai</button>
-      <button type="button" class="filter-chip" role="tab" aria-selected="false" data-project-group="consulting">Đang tư vấn</button>
-      <button type="button" class="filter-chip" role="tab" aria-selected="false" data-project-group="cancelled">Đã hủy</button>
-    </div>
 
     <div class="filter-box">
       <div class="filter-tabs" id="quickFilterTabs">

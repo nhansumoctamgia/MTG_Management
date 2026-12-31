@@ -2426,16 +2426,17 @@ function initProjectProfitPage({ onEdit, onDelete } = {}) {
   return { reload: loadProjectProfits };
 }
 
-function initProjectManagementTabs() {
+function initProjectManagementTabs(onChange) {
   const tabs = [...document.querySelectorAll('[data-main-tab]')];
   const panels = {
     overview: getEl('projectsOverviewPanel'),
     profit: getEl('projectsProfitPanel')
   };
+  const tabNames = ['active', 'profit', 'consulting'];
 
   function setActiveTab(tabName, updateUrl = true) {
-    const activeTab = tabName === 'profit' ? 'profit' : 'overview';
-    const activePanel = activeTab;
+    const activeTab = tabNames.includes(tabName) ? tabName : 'active';
+    const activePanel = activeTab === 'profit' ? 'profit' : 'overview';
     tabs.forEach((tab) => {
       const isActive = tab.dataset.mainTab === activeTab;
       tab.classList.toggle('active', isActive);
@@ -2445,10 +2446,13 @@ function initProjectManagementTabs() {
     Object.entries(panels).forEach(([name, panel]) => {
       if (panel) panel.hidden = name !== activePanel;
     });
+    panels.overview?.setAttribute('aria-labelledby',
+      activeTab === 'consulting' ? 'projectsConsultingTab' : 'projectsOverviewTab');
+    onChange?.(activeTab);
 
     if (updateUrl) {
       const url = new URL(window.location.href);
-      url.hash = activeTab === 'profit' ? 'profit' : '';
+      url.hash = activeTab === 'active' ? '' : activeTab;
       window.history.replaceState(null, '', url);
     }
   }
@@ -2456,7 +2460,7 @@ function initProjectManagementTabs() {
   tabs.forEach((tab) => {
     tab.addEventListener('click', () => setActiveTab(tab.dataset.mainTab));
   });
-  setActiveTab(window.location.hash === '#profit' ? 'profit' : 'overview', false);
+  setActiveTab(window.location.hash.slice(1), false);
 }
 
 function initProjectProfitDetailPage() {
@@ -2585,9 +2589,7 @@ function initProjectProfitDetailPage() {
 
 function initProjectsPage({ onChanged } = {}) {
   let projectsData = [];
-  let activeGroup = ['consulting', 'cancelled'].includes(window.location.hash.slice(1))
-    ? window.location.hash.slice(1)
-    : 'active';
+  let activeGroup = 'active';
   let customersData = [];
   let isSubmitting = false;
   let projectForOrderSelection = null;
@@ -2606,7 +2608,6 @@ function initProjectsPage({ onChanged } = {}) {
     clearCustomerBtn: getEl('clearCustomerFilterBtn'),
     filterCustomerSuggestions: getEl('filterCustomerSuggestions'),
     quickTabs: document.querySelectorAll('#quickFilterTabs .filter-chip'),
-    groupTabs: document.querySelectorAll('#projectGroupTabs [data-project-group]'),
     modal: getEl('editProjectModal'),
     form: getEl('editProjectForm'),
     editId: getEl('editProjectId'),
@@ -2953,14 +2954,9 @@ function initProjectsPage({ onChanged } = {}) {
     el.filterStatus.value = statuses.includes(previous) ? previous : '';
   }
 
-  function setGroup(groupName, updateUrl = true) {
-    activeGroup = ['consulting', 'cancelled'].includes(groupName) ? groupName : 'active';
+  function setGroup(groupName) {
+    activeGroup = groupName === 'consulting' ? 'consulting' : 'active';
     const isConsulting = activeGroup === 'consulting';
-    el.groupTabs.forEach((tab) => {
-      const isActive = tab.dataset.projectGroup === activeGroup;
-      tab.classList.toggle('active', isActive);
-      tab.setAttribute('aria-selected', String(isActive));
-    });
     // Tab Đang tư vấn chỉ có một trạng thái nên không cần bộ lọc trạng thái.
     el.filterStatus?.classList.toggle('hidden', isConsulting);
     el.quickTabs.forEach((tab) => {
@@ -2974,17 +2970,9 @@ function initProjectsPage({ onChanged } = {}) {
       el.thead.innerHTML = columns.map((name) => `<th>${name}</th>`).join('');
     }
     if (projectsData.length > 0) renderProjects();
-    if (updateUrl) {
-      const url = new URL(window.location.href);
-      url.hash = activeGroup === 'active' ? '' : activeGroup;
-      window.history.replaceState(null, '', url);
-    }
   }
 
-  el.groupTabs.forEach((tab) => {
-    tab.addEventListener('click', () => setGroup(tab.dataset.projectGroup));
-  });
-  setGroup(activeGroup, false);
+  setGroup(activeGroup);
 
   function syncOrderSelectionState() {
     const checkboxes = [...(el.orderCandidates?.querySelectorAll('[data-order-candidate]') || [])];
@@ -5924,7 +5912,9 @@ function initCustomerDebtDetailPage() {
     let profit = null;
     const projects = initProjectsPage({ onChanged: () => profit?.reload() });
     profit = initProjectProfitPage({ onEdit: projects.edit, onDelete: projects.remove });
-    initProjectManagementTabs();
+    initProjectManagementTabs((activeTab) => {
+      if (activeTab !== 'profit') projects.setGroup(activeTab);
+    });
     return;
   }
   if (getEl('projectProfitTableBody')) return initProjectProfitPage();
