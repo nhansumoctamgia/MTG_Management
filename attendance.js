@@ -2220,7 +2220,23 @@ function initManagementPage() {
 
 // ─── Báo cáo lợi nhuận công trình ────────────────────────────────────────────
 
-function initProjectProfitPage() {
+// Nhóm trạng thái công trình: 'consulting' | 'profit' (đã bàn giao) | 'active' | 'cancelled'
+function getProjectGroup(status) {
+  const key = String(status || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  if (['huy', 'da huy', 'cancel', 'cancelled', 'canceled'].includes(key)) return 'cancelled';
+  if (key === 'da ban giao') return 'profit';
+  if (key === 'dang tu van') return 'consulting';
+  return 'active';
+}
+
+// Bảng lợi nhuận ở tab Đã bàn giao, kèm nút sửa và xóa công trình.
+function initProjectProfitPage({ onEdit, onDelete } = {}) {
   // API contract: each summary row has project_id, project_name, status, total_value,
   // customer_name, address, material_cost, labor_cost, and other_cost.
   const el = {
@@ -2284,14 +2300,14 @@ function initProjectProfitPage() {
       (!addressKeyword || normalizeFilterText(project.address).includes(addressKeyword))
     );
 
-    if (sortMode.startsWith('status-')) {
+    if (sortMode.startsWith('profit-')) {
+      const direction = sortMode === 'profit-desc' ? -1 : 1;
+      filtered.sort((a, b) => direction * (a.profitPercent - b.profitPercent));
+    } else if (sortMode.startsWith('status-')) {
       const direction = sortMode === 'status-asc' ? 1 : -1;
       filtered.sort((a, b) =>
         direction * a.status.localeCompare(b.status, 'vi', { sensitivity: 'base' })
       );
-    } else if (sortMode.startsWith('profit-')) {
-      const direction = sortMode === 'profit-desc' ? -1 : 1;
-      filtered.sort((a, b) => direction * (a.profitPercent - b.profitPercent));
     }
 
     if (filtered.length === 0) {
@@ -2319,9 +2335,22 @@ function initProjectProfitPage() {
           <td class="num">${formatVND(project.otherCost)}</td>
           <td class="num profit-value ${project.profit < 0 ? 'loss' : ''}">${formatVND(project.profit)}</td>
           <td class="num profit-value ${project.profit < 0 ? 'loss' : ''}">${project.profitPercent.toFixed(2)}%</td>
+          <td>
+            <div class="row-actions">
+              <button type="button" class="icon-btn edit" data-id="${escapeHtml(project.project_id)}"
+                data-row="${project.row_number || ''}" title="Sửa công trình" aria-label="Sửa công trình">✎</button>
+              <button type="button" class="icon-btn delete" data-id="${escapeHtml(project.project_id)}"
+                data-row="${project.row_number || ''}" title="Xóa công trình" aria-label="Xóa công trình">🗑</button>
+            </div>
+          </td>
         </tr>
       `;
     }).join('');
+
+    el.tbody.querySelectorAll('.icon-btn').forEach((btn) => {
+      const handler = btn.classList.contains('edit') ? onEdit : onDelete;
+      btn.addEventListener('click', () => handler?.(btn.dataset.id, Number(btn.dataset.row) || 0));
+    });
   }
 
   el.customerFilter?.addEventListener('input', renderProjectProfits);
@@ -2359,6 +2388,7 @@ function initProjectProfitPage() {
           const otherCost = getAmount(project.other_cost);
           const profit = totalValue - materialCost - laborCost - otherCost;
           return {
+            row_number: Number(project.row_number) || 0,
             project_id: String(project.project_id || ''),
             project_name: String(project.project_name || ''),
             status: String(project.status || ''),
@@ -2393,6 +2423,7 @@ function initProjectProfitPage() {
   }
 
   loadProjectProfits();
+  return { reload: loadProjectProfits };
 }
 
 function initProjectManagementTabs() {
@@ -2404,6 +2435,7 @@ function initProjectManagementTabs() {
 
   function setActiveTab(tabName, updateUrl = true) {
     const activeTab = tabName === 'profit' ? 'profit' : 'overview';
+    const activePanel = activeTab;
     tabs.forEach((tab) => {
       const isActive = tab.dataset.mainTab === activeTab;
       tab.classList.toggle('active', isActive);
@@ -2411,7 +2443,7 @@ function initProjectManagementTabs() {
       tab.tabIndex = isActive ? 0 : -1;
     });
     Object.entries(panels).forEach(([name, panel]) => {
-      if (panel) panel.hidden = name !== activeTab;
+      if (panel) panel.hidden = name !== activePanel;
     });
 
     if (updateUrl) {
@@ -2551,14 +2583,20 @@ function initProjectProfitDetailPage() {
 
 // ─── 7. Trang Danh sách công trình (projects.html) ──────────────────────────
 
-function initProjectsPage() {
+function initProjectsPage({ onChanged } = {}) {
   let projectsData = [];
+  let activeGroup = ['consulting', 'cancelled'].includes(window.location.hash.slice(1))
+    ? window.location.hash.slice(1)
+    : 'active';
   let customersData = [];
   let isSubmitting = false;
+  let projectForOrderSelection = null;
+  let orderSelectionNotes = [];
 
   const el = {
     alert: getEl('pageAlert'),
     tableWrap: getEl('projectTableWrap'),
+    thead: getEl('projectTableHead'),
     tbody: getEl('projectTableBody'),
     empty: getEl('emptyProjectState'),
     countText: getEl('projectCountText'),
@@ -2568,6 +2606,7 @@ function initProjectsPage() {
     clearCustomerBtn: getEl('clearCustomerFilterBtn'),
     filterCustomerSuggestions: getEl('filterCustomerSuggestions'),
     quickTabs: document.querySelectorAll('#quickFilterTabs .filter-chip'),
+    groupTabs: document.querySelectorAll('#projectGroupTabs [data-project-group]'),
     modal: getEl('editProjectModal'),
     form: getEl('editProjectForm'),
     editId: getEl('editProjectId'),
@@ -2582,10 +2621,23 @@ function initProjectsPage() {
     editAddress: getEl('editProjectAddress'),
     editMaps: getEl('editMapsLink'),
     editQuote: getEl('editQuoteLink'),
+    editTotal: getEl('editProjectTotal'),
     saveEditBtn: getEl('saveEditBtn'),
     closeModalBtn: getEl('closeEditModalBtn'),
-    cancelEditBtn: getEl('cancelEditBtn')
+    cancelEditBtn: getEl('cancelEditBtn'),
+    orderSelectionModal: getEl('projectOrderSelectionModal'),
+    orderSelectionTitle: getEl('projectOrderSelectionTitle'),
+    orderCandidates: getEl('projectOrderCandidates'),
+    orderSupplierSuggestions: getEl('projectOrderSupplierSuggestions'),
+    orderSelectionSummary: getEl('projectOrderSelectionSummary'),
+    selectAllOrders: getEl('selectAllProjectOrders'),
+    selectAllOrdersLabel: getEl('selectAllProjectOrdersLabel'),
+    createSelectedOrdersBtn: getEl('createSelectedProjectOrdersBtn'),
+    closeOrderSelectionBtn: getEl('closeProjectOrderSelectionBtn'),
+    cancelOrderSelectionBtn: getEl('cancelProjectOrderSelectionBtn')
   };
+
+  attachCurrencyInput(el.editTotal);
 
   function extractStatusText(rawStatus) {
     if (rawStatus == null) return '';
@@ -2757,6 +2809,9 @@ function initProjectsPage() {
     el.editAddress.value = item.address || '';
     el.editMaps.value = item.maps_link || '';
     el.editQuote.value = item.quote_link || '';
+    if (el.editTotal) {
+      el.editTotal.value = item.total_value > 0 ? item.total_value.toLocaleString('vi-VN') : '';
+    }
 
     const existingHandover = String(item.handover_date || '').slice(0, 10);
     el.editHandoverDate.value =
@@ -2780,6 +2835,20 @@ function initProjectsPage() {
   el.modal?.addEventListener('click', (e) => {
     if (e.target === el.modal && !isSubmitting) closeEditModal();
   });
+  el.orderCandidates?.addEventListener('change', syncOrderSelectionState);
+  el.orderCandidates?.addEventListener('input', syncOrderSelectionState);
+  el.selectAllOrders?.addEventListener('change', () => {
+    el.orderCandidates?.querySelectorAll('[data-order-candidate]').forEach((checkbox) => {
+      checkbox.checked = el.selectAllOrders.checked;
+    });
+    syncOrderSelectionState();
+  });
+  el.createSelectedOrdersBtn?.addEventListener('click', createSelectedProjectOrders);
+  el.closeOrderSelectionBtn?.addEventListener('click', closeProjectOrderSelection);
+  el.cancelOrderSelectionBtn?.addEventListener('click', closeProjectOrderSelection);
+  el.orderSelectionModal?.addEventListener('click', (e) => {
+    if (e.target === el.orderSelectionModal) closeProjectOrderSelection();
+  });
 
   el.form?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2796,6 +2865,22 @@ function initProjectsPage() {
     }
     if (statusVal === 'Đã hủy' && !cancelReason) {
       showAlert('error', 'Vui lòng nhập lý do hủy công trình.');
+      el.editCancelReason?.focus();
+      return;
+    }
+    if (!el.editCustomer.value.trim()) {
+      showAlert('error', 'Vui lòng chọn khách hàng.');
+      el.editCustomer.focus();
+      return;
+    }
+    if (el.editMaps.value.trim() && !el.editMaps.validity.valid) {
+      showAlert('error', 'Link Maps không hợp lệ. Hãy nhập URL đầy đủ, ví dụ https://maps.google.com/...');
+      el.editMaps.focus();
+      return;
+    }
+    if (el.editQuote.value.trim() && !el.editQuote.validity.valid) {
+      showAlert('error', 'Link báo giá không hợp lệ. Hãy nhập URL đầy đủ, ví dụ https://...');
+      el.editQuote.focus();
       return;
     }
 
@@ -2818,8 +2903,10 @@ function initProjectsPage() {
       customer_name: el.editCustomer.value.trim(),
       address: el.editAddress.value.trim(),
       maps_link: el.editMaps.value.trim(),
-      quote_link: el.editQuote.value.trim()
+      quote_link: el.editQuote.value.trim(),
+      created_by: getCurrentUserName()
     };
+    if (el.editTotal) payload.total_value = parseVND(el.editTotal.value);
 
     try {
       const result = await postJson(payload);
@@ -2829,8 +2916,16 @@ function initProjectsPage() {
 
       try { sessionStorage.removeItem(FINANCE_INIT_CACHE_KEY); } catch {}
       closeEditModal();
-      showAlert('success', result.message || 'Đã cập nhật công trình thành công!');
       await loadProjectsFromApi();
+      showAlert('success', result.message || 'Đã cập nhật công trình thành công!');
+      onChanged?.();
+      if (result.data?.is_starting) {
+        if (payload.quote_link) {
+          await createProjectInfo(payload.project_id, payload.row_number);
+        } else {
+          showAlert('error', 'Đã chuyển trạng thái, nhưng công trình chưa có link báo giá nên chưa tạo được file Thông tin công trình. Hãy thêm link báo giá rồi bấm "Tạo file và chọn đơn" ở tab Đang triển khai.');
+        }
+      }
     } catch (err) {
       console.error('updateProject error:', err);
       closeEditModal();
@@ -2845,12 +2940,235 @@ function initProjectsPage() {
     }
   });
 
+  function populateStatusFilter() {
+    if (!el.filterStatus) return;
+    const previous = el.filterStatus.value;
+    const statuses = [...new Set(
+      projectsData
+        .filter((item) => getProjectGroup(item.status) === activeGroup)
+        .map((item) => extractStatusText(item.status))
+    )].sort((a, b) => a.localeCompare(b, 'vi'));
+    el.filterStatus.innerHTML = '<option value="">Tất cả trạng thái</option>' +
+      statuses.map((st) => `<option value="${escapeHtml(st)}">${escapeHtml(st)}</option>`).join('');
+    el.filterStatus.value = statuses.includes(previous) ? previous : '';
+  }
+
+  function setGroup(groupName, updateUrl = true) {
+    activeGroup = ['consulting', 'cancelled'].includes(groupName) ? groupName : 'active';
+    const isConsulting = activeGroup === 'consulting';
+    el.groupTabs.forEach((tab) => {
+      const isActive = tab.dataset.projectGroup === activeGroup;
+      tab.classList.toggle('active', isActive);
+      tab.setAttribute('aria-selected', String(isActive));
+    });
+    // Tab Đang tư vấn chỉ có một trạng thái nên không cần bộ lọc trạng thái.
+    el.filterStatus?.classList.toggle('hidden', isConsulting);
+    el.quickTabs.forEach((tab) => {
+      if (tab.dataset.mode === 'status') tab.classList.toggle('hidden', isConsulting);
+    });
+    populateStatusFilter();
+    if (el.thead) {
+      const columns = isConsulting
+        ? ['Tên công trình', 'Địa chỉ', 'Tổng đơn', 'Thao tác']
+        : ['Tên công trình', 'Trạng thái', 'Tổng giá trị', 'Link báo giá', 'Thông tin CT', 'Thao tác'];
+      el.thead.innerHTML = columns.map((name) => `<th>${name}</th>`).join('');
+    }
+    if (projectsData.length > 0) renderProjects();
+    if (updateUrl) {
+      const url = new URL(window.location.href);
+      url.hash = activeGroup === 'active' ? '' : activeGroup;
+      window.history.replaceState(null, '', url);
+    }
+  }
+
+  el.groupTabs.forEach((tab) => {
+    tab.addEventListener('click', () => setGroup(tab.dataset.projectGroup));
+  });
+  setGroup(activeGroup, false);
+
+  function syncOrderSelectionState() {
+    const checkboxes = [...(el.orderCandidates?.querySelectorAll('[data-order-candidate]') || [])];
+    const selected = checkboxes.filter((checkbox) => checkbox.checked);
+    const selectedCount = selected.length;
+    const hasMissingSupplier = selected.some((checkbox) =>
+      !checkbox.closest('.order-selection-item')?.querySelector('[data-order-supplier]')?.value.trim()
+    );
+    if (el.orderSelectionSummary) {
+      const messages = [];
+      if (hasMissingSupplier) messages.push('Nhập nhà cung cấp cho các đơn được chọn.');
+      messages.push(...orderSelectionNotes);
+      el.orderSelectionSummary.textContent =
+        `${selectedCount}/${checkboxes.length} đơn được chọn.${messages.length ? ` ${messages.join(' ')}` : ''}`;
+    }
+    if (el.selectAllOrders) {
+      el.selectAllOrders.checked = checkboxes.length > 0 && selectedCount === checkboxes.length;
+      el.selectAllOrders.indeterminate = selectedCount > 0 && selectedCount < checkboxes.length;
+    }
+    if (el.createSelectedOrdersBtn) {
+      el.createSelectedOrdersBtn.disabled = isSubmitting || selectedCount === 0 || hasMissingSupplier;
+      el.createSelectedOrdersBtn.textContent = isSubmitting
+        ? 'Đang tạo...'
+        : `Tạo đơn hàng (${selectedCount})`;
+    }
+  }
+
+  function openProjectOrderSelection(project, candidates, notes, supplierSuggestions) {
+    projectForOrderSelection = project;
+    orderSelectionNotes = Array.isArray(notes) ? notes : [];
+    if (el.orderSelectionTitle) {
+      el.orderSelectionTitle.textContent = `Chọn đơn hàng dự kiến — ${project.project_name || 'Công trình'}`;
+    }
+    if (el.orderCandidates) {
+      const supplierOptions = new Set(
+        (Array.isArray(supplierSuggestions) ? supplierSuggestions : [])
+          .map((supplier) => String(supplier || '').trim())
+          .filter(Boolean)
+      );
+      candidates.forEach((order) => {
+        const supplier = String(order.supplier || '').trim();
+        if (supplier) supplierOptions.add(supplier);
+      });
+      if (el.orderSupplierSuggestions) {
+        el.orderSupplierSuggestions.innerHTML = Array.from(supplierOptions)
+          .sort((a, b) => a.localeCompare(b, 'vi'))
+          .map((supplier) => `<option value="${escapeHtml(supplier)}"></option>`)
+          .join('');
+      }
+      el.orderCandidates.innerHTML = candidates.length
+        ? candidates.map((order) => `
+            <div class="order-selection-item">
+              <input type="checkbox" data-order-candidate
+                aria-label="Chọn đơn hàng ${escapeHtml(order.supplier || '')}"
+                value="${escapeHtml(order.supplier_key)}" checked />
+              <span>
+                <input type="text" class="order-selection-supplier-input" data-order-supplier
+                  list="projectOrderSupplierSuggestions" autocomplete="off"
+                  value="${escapeHtml(order.supplier || '')}" placeholder="Nhập để tìm nhà cung cấp..." />
+                <span class="order-selection-content">${escapeHtml(order.content || '--')}</span>
+              </span>
+            </div>
+          `).join('')
+        : '<div class="order-selection-item">Không có đơn dự kiến mới cần tạo.</div>';
+    }
+    el.selectAllOrdersLabel?.classList.toggle('hidden', candidates.length === 0);
+    el.orderSelectionModal?.classList.remove('hidden');
+    syncOrderSelectionState();
+  }
+
+  function closeProjectOrderSelection() {
+    if (isSubmitting) return;
+    el.orderSelectionModal?.classList.add('hidden');
+    projectForOrderSelection = null;
+    orderSelectionNotes = [];
+  }
+
+  async function createSelectedProjectOrders() {
+    if (isSubmitting || !projectForOrderSelection) return;
+    const selectedSuppliers = [...(el.orderCandidates?.querySelectorAll('[data-order-candidate]:checked') || [])]
+      .map((checkbox) => ({
+        supplier_key: checkbox.value,
+        supplier: checkbox.closest('.order-selection-item')?.querySelector('[data-order-supplier]')?.value.trim() || ''
+      }));
+    if (!selectedSuppliers.length) {
+      syncOrderSelectionState();
+      return;
+    }
+    if (selectedSuppliers.some((selection) => !selection.supplier)) {
+      syncOrderSelectionState();
+      return;
+    }
+
+    isSubmitting = true;
+    syncOrderSelectionState();
+    try {
+      const result = await postJson({
+        action: 'createWaitingOrders',
+        project_id: projectForOrderSelection.project_id,
+        row_number: projectForOrderSelection.row_number,
+        selected_suppliers: selectedSuppliers,
+        created_by: getCurrentUserName()
+      });
+      if (result.status !== 'success') {
+        throw new Error(result.message || 'Không tạo được các đơn đã chọn.');
+      }
+
+      const orders = result.data?.orders || [];
+      const notes = result.data?.notes || [];
+      el.orderSelectionModal?.classList.add('hidden');
+      projectForOrderSelection = null;
+      orderSelectionNotes = [];
+      await loadProjectsFromApi();
+      showAlert('success', [
+        result.message,
+        ...orders.map((order) => `• ${order.supplier || 'Chưa có nhà cung cấp'}: ${order.content}`),
+        ...(notes.length ? ['', 'Cần kiểm tra:', ...notes.map((note) => `• ${note}`)] : [])
+      ].join('\n'));
+    } catch (error) {
+      console.error('createSelectedProjectOrders error:', error);
+      showAlert('error', `Không tạo được đơn đã chọn: ${error.message || error}`);
+    } finally {
+      isSubmitting = false;
+      renderProjects();
+      syncOrderSelectionState();
+    }
+  }
+
+  // Tạo file Thông tin công trình từ báo giá, sau đó cho phép chọn đơn cần tạo.
+  async function createProjectInfo(projectId, rowNumber) {
+    isSubmitting = true;
+    renderProjects();
+    showAlert('success', 'Đang tạo file Thông tin công trình và danh sách đơn dự kiến, vui lòng đợi...');
+    try {
+      const result = await postJson({
+        action: 'createProjectInfo',
+        project_id: projectId,
+        row_number: rowNumber,
+        created_by: getCurrentUserName()
+      });
+      if (result.status !== 'success') throw new Error(result.message || 'Không tạo được file.');
+      await loadProjectsFromApi();
+      const project = projectsData.find((item) =>
+        (projectId && String(item.project_id) === String(projectId)) ||
+        (rowNumber && Number(item.row_number) === Number(rowNumber))
+      ) || { project_id: projectId, row_number: rowNumber, project_name: '' };
+      const orders = result.data?.orders || [];
+      const notes = result.data?.notes || [];
+      let supplierSuggestions = [];
+      try {
+        const supplierResponse = await fetch(`${API_URL}?action=getSuppliers&_t=${Date.now()}`, {
+          cache: 'no-store'
+        });
+        const supplierJson = await supplierResponse.json();
+        if (!supplierResponse.ok || supplierJson.status !== 'success') {
+          throw new Error(supplierJson.message || 'Không thể tải danh sách nhà cung cấp.');
+        }
+        supplierSuggestions = (supplierJson.data?.suppliers || [])
+          .map((supplier) => String(supplier.name || '').trim())
+          .filter(Boolean);
+      } catch (error) {
+        console.error('load project order supplier suggestions error:', error);
+        notes.push(`Không tải được danh sách nhà cung cấp gợi ý: ${error.message || error}`);
+      }
+      showAlert('success', result.message);
+      openProjectOrderSelection(project, orders, notes, supplierSuggestions);
+    } catch (err) {
+      console.error('createProjectInfo error:', err);
+      showAlert('error', `Chưa tạo được file Thông tin công trình: ${String(err.message || err).replace(/^Error: /, '')}\nSửa xong, bấm "Tạo file và chọn đơn" ở tab Đang triển khai để làm lại.`);
+    } finally {
+      isSubmitting = false;
+      renderProjects();
+      syncOrderSelectionState();
+    }
+  }
+
   function renderProjects() {
-    const statusKeyword = (el.filterStatus?.value || '').trim();
+    const isConsulting = activeGroup === 'consulting';
+    const statusKeyword = isConsulting ? '' : (el.filterStatus?.value || '').trim();
     const customerKeyword = (el.filterCustomer?.value || '').trim().toLowerCase();
 
     const filtered = projectsData.filter((item) => {
-      const matchStatus = matchProjectStatus(item.status, statusKeyword);
+      const matchStatus = getProjectGroup(item.status) === activeGroup &&
+        (!statusKeyword || extractStatusText(item.status) === statusKeyword);
       const matchCustomer =
         !customerKeyword || String(item.customer_name || '').toLowerCase().includes(customerKeyword);
       return matchStatus && matchCustomer;
@@ -2877,13 +3195,23 @@ function initProjectsPage() {
         const quoteCell = item.quote_link
           ? `<a href="${escapeHtml(item.quote_link)}" target="_blank" rel="noopener noreferrer" class="quote-link">Xem báo giá ↗</a>`
           : `<span class="no-link">Chưa có</span>`;
+        const infoCell = item.info_link
+          ? `<a href="${escapeHtml(item.info_link)}" target="_blank" rel="noopener noreferrer" class="quote-link">Mở file ↗</a>
+             <button type="button" class="btn-info" data-id="${escapeHtml(item.project_id)}" data-row="${item.row_number || ''}"
+               title="Tạo danh sách đơn dự kiến" ${isSubmitting ? 'disabled' : ''}>Chọn đơn</button>`
+          : /^https?:/.test(item.quote_link)
+            ? `<button type="button" class="btn-info" data-id="${escapeHtml(item.project_id)}" data-row="${item.row_number || ''}"
+                title="Tạo file Thông tin công trình và danh sách đơn dự kiến" ${isSubmitting ? 'disabled' : ''}>Tạo file và chọn đơn</button>`
+            : `<span class="no-link">Chưa có</span>`;
 
         return `
           <tr>
             <td class="col-name">${escapeHtml(item.project_name)}</td>
-            <td class="col-status"><span class="status-badge ${getStatusClass(statusLabel)}">${escapeHtml(statusLabel)}</span></td>
+            ${isConsulting
+              ? `<td>${escapeHtml(item.address || '--')}</td>`
+              : `<td class="col-status"><span class="status-badge ${getStatusClass(statusLabel)}">${escapeHtml(statusLabel)}</span></td>`}
             <td class="col-value">${formatVND(item.total_value)}</td>
-            <td class="col-quote">${quoteCell}</td>
+            ${isConsulting ? '' : `<td class="col-quote">${quoteCell}</td><td class="col-quote">${infoCell}</td>`}
             <td class="col-actions">
               <div class="row-actions">
                 <button
@@ -2915,6 +3243,14 @@ function initProjectsPage() {
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
         openEditModal(btn.dataset.id, Number(btn.dataset.row) || 0);
+      });
+    });
+
+    el.tbody.querySelectorAll('.btn-info').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = projectsData.find((p) => Number(p.row_number) === Number(btn.dataset.row));
+        if (!item || !window.confirm(`Tạo/cập nhật file Thông tin công trình và chọn đơn dự kiến cho "${item.project_name}"?`)) return;
+        createProjectInfo(item.project_id, item.row_number);
       });
     });
 
@@ -2971,6 +3307,7 @@ function initProjectsPage() {
           ).trim(),
           address: String(item.address || item.diachi || item['DiaChi'] || '').trim(),
           maps_link: String(item.maps_link || item.maplink || item['MapLink'] || '').trim(),
+          info_link: String(item.info_link || '').trim(),
           quote_link: String(item.quote_link || item.quotelink || item['QuoteLink'] || '').trim(),
           total_value: Number(item.total_value ?? item.tonggiatri ?? item['TongGiaTri'] ?? 0) || 0
         };
@@ -3011,6 +3348,7 @@ function initProjectsPage() {
         } catch {}
       }
 
+      populateStatusFilter();
       refreshCustomerDatalists();
       renderProjects();
     } catch (err) {
@@ -3053,8 +3391,9 @@ function initProjectsPage() {
       }
 
       try { sessionStorage.removeItem(FINANCE_INIT_CACHE_KEY); } catch {}
-      showAlert('success', result.message || 'Đã xóa công trình thành công.');
       await loadProjectsFromApi();
+      showAlert('success', result.message || 'Đã xóa công trình thành công.');
+      onChanged?.();
     } catch (err) {
       console.error('deleteProject error:', err);
       showAlert('error', `Lỗi xóa công trình: ${err.message || err}`);
@@ -3062,26 +3401,6 @@ function initProjectsPage() {
       isSubmitting = false;
       renderProjects();
     }
-  }
-
-  function normalizeStatusText(val) {
-    return extractStatusText(val).toLowerCase();
-  }
-
-  function matchProjectStatus(itemStatus, selectedStatus) {
-    const st = normalizeStatusText(itemStatus);
-    if (!selectedStatus) return true;
-
-    if (selectedStatus === 'Đang triển khai') {
-      return st !== 'đã bàn giao' && st !== 'đã hủy';
-    }
-    if (selectedStatus === 'Đã bàn giao') {
-      return st === 'đã bàn giao';
-    }
-    if (selectedStatus === 'Đã hủy') {
-      return st === 'đã hủy';
-    }
-    return st === normalizeStatusText(selectedStatus);
   }
 
   el.filterStatus?.addEventListener('change', renderProjects);
@@ -3104,7 +3423,7 @@ function initProjectsPage() {
       tab.classList.add('active');
       const mode = tab.dataset.mode;
       if (mode === 'all') {
-        if (el.filterStatus) el.filterStatus.value = 'Đang triển khai';
+        if (el.filterStatus) el.filterStatus.value = '';
         if (el.filterCustomer) el.filterCustomer.value = '';
         syncClearCustomerButton();
         renderProjects();
@@ -3117,6 +3436,7 @@ function initProjectsPage() {
   });
 
   loadProjectsFromApi();
+  return { edit: openEditModal, remove: deleteProject, setGroup };
 }
 
   function normalizeProjectItems(rawList) {
@@ -3220,10 +3540,13 @@ function initProjectAddPage() {
   const mapsInput = getEl('mapsLink');
   const addressInput = getEl('projectAddress');
   const quoteInput = getEl('quoteLink');
+  const totalInput = getEl('projectTotal');
   const openMapsBtn = getEl('openMapsBtn');
   const submitBtn = getEl('submitBtn');
 
   let knownCustomers = [];
+
+  attachCurrencyInput(totalInput);
 
   function showStatus(type, text) {
     if (!statusMsg) return;
@@ -3349,6 +3672,7 @@ function initProjectAddPage() {
       address: addressInput?.value.trim() || '',
       maps_link: mapsInput?.value.trim() || '',
       quote_link: quoteInput?.value.trim() || '',
+      total_value: parseVND(totalInput?.value),
       created_by: getCurrentUserName()
     };
 
@@ -3361,7 +3685,9 @@ function initProjectAddPage() {
       try { sessionStorage.removeItem(FINANCE_INIT_CACHE_KEY); } catch {}
       showStatus('success', json.message || 'Đã lưu công trình thành công! Đang chuyển về danh sách...');
       setTimeout(() => {
-        window.location.href = 'projects.html';
+        window.location.href = getProjectGroup(statusVal) === 'consulting'
+          ? 'projects.html#consulting'
+          : 'projects.html';
       }, 700);
     } catch (err) {
       console.error('insertProject error:', err);
@@ -3388,6 +3714,7 @@ function initOrdersPage() {
   let activeOrderTab = 'delivered';
   let isSubmitting = false;
   let editingOrder = null;
+  const selectedWaitingOrderIds = new Set();
 
   const el = {
     alert: getEl('pageAlert'),
@@ -3396,6 +3723,8 @@ function initOrdersPage() {
     deliveredPanel: getEl('deliveredOrdersPanel'),
     pendingPanel: getEl('pendingOrdersPanel'),
     pendingGroupBy: getEl('pendingOrderGroupBy'),
+    pendingBulkActions: getEl('pendingBulkActions'),
+    deleteSelectedWaitingOrdersBtn: getEl('deleteSelectedWaitingOrdersBtn'),
     deliveredFilters: getEl('deliveredOrderFilters'),
     filterSupplier: getEl('filterSupplier'),
     filterProject: getEl('filterProject'),
@@ -3407,6 +3736,7 @@ function initOrdersPage() {
     tbody: getEl('orderTableBody'),
     deliveredEmpty: getEl('deliveredOrderEmpty'),
     pendingTableWrap: getEl('pendingOrderTableWrap'),
+    pendingThead: getEl('pendingOrderTableHead'),
     pendingTbody: getEl('pendingOrderTableBody'),
     pendingEmpty: getEl('pendingOrderEmpty'),
     modal: getEl('editOrderModal'),
@@ -3415,6 +3745,7 @@ function initOrdersPage() {
     editForm: getEl('editOrderForm'),
     editOrderId: getEl('editOrderId'),
     editOrderSupplier: getEl('editOrderSupplier'),
+    editOrderSupplierSuggestions: getEl('editOrderSupplierSuggestions'),
     editOrderContent: getEl('editOrderContent'),
     editOrderValue: getEl('editOrderValue'),
     editOrderProject: getEl('editOrderProject'),
@@ -3465,7 +3796,7 @@ function initOrdersPage() {
     }
     const iso = normalizeDateISO(item.order_date);
     if (iso) {
-      const [, y, m] = iso.split('-');
+      const [y, m] = iso.split('-');
       return `${m}/${y}`;
     }
     return '';
@@ -3529,6 +3860,15 @@ function initOrdersPage() {
       el.filterProject.value = sortedProjects.includes(prevProject) ? prevProject : '';
     }
 
+    if (el.editOrderSupplierSuggestions) {
+      const currentSupplier = el.editOrderSupplier?.value.trim();
+      if (currentSupplier) supplierSet.add(currentSupplier);
+      const sortedSuppliers = Array.from(supplierSet).sort((a, b) => a.localeCompare(b, 'vi'));
+      el.editOrderSupplierSuggestions.innerHTML = sortedSuppliers.map((supplier) =>
+        `<option value="${escapeHtml(supplier)}"></option>`
+      ).join('');
+    }
+
     if (el.editOrderProject) {
       const sortedProjects = Array.from(projectSet).sort((a, b) => a.localeCompare(b, 'vi'));
       el.editOrderProject.innerHTML =
@@ -3570,8 +3910,13 @@ function initOrdersPage() {
     const selectedSupplier = (el.filterSupplier?.value || '').trim();
     const selectedProject = (el.filterProject?.value || '').trim();
 
+    // Đã giao: có ngày nhận. Chờ giao: mới có ngày đặt. Chờ đặt hàng: chưa có cả hai ngày.
+    const showingWaiting = activeOrderTab === 'waiting';
     const deliveredOrders = ordersData.filter((item) => Boolean(normalizeDateISO(item.delivery_date)));
-    const pendingOrders = ordersData.filter((item) => !normalizeDateISO(item.delivery_date));
+    const pendingOrders = ordersData.filter((item) =>
+      !normalizeDateISO(item.delivery_date) &&
+      Boolean(normalizeDateISO(item.order_date)) !== showingWaiting
+    );
     const filteredDelivered = deliveredOrders.filter((item) => {
       if (activeFilterMode === 'supplier' && selectedSupplier) {
         if (item.supplier !== selectedSupplier) return false;
@@ -3588,11 +3933,11 @@ function initOrdersPage() {
       return matchOrderDateFilter(item);
     });
 
-    const showingPending = activeOrderTab === 'pending';
+    const showingPending = activeOrderTab !== 'delivered';
     const visibleOrders = showingPending ? pendingOrders : filteredDelivered;
     if (el.countText) {
       el.countText.textContent = showingPending
-        ? `Hiển thị ${visibleOrders.length} đơn hàng đang chờ`
+        ? `Hiển thị ${visibleOrders.length} đơn hàng ${showingWaiting ? 'chờ đặt hàng' : 'chờ giao'}`
         : `Hiển thị ${visibleOrders.length} đơn hàng đã giao`;
     }
 
@@ -3644,9 +3989,31 @@ function initOrdersPage() {
     }
 
     const pendingHasOrders = pendingOrders.length > 0;
+    const waitingOrderIds = new Set(pendingOrders.map((item) => String(item.id)));
+    selectedWaitingOrderIds.forEach((id) => {
+      if (!waitingOrderIds.has(id)) selectedWaitingOrderIds.delete(id);
+    });
     el.pendingTableWrap?.classList.toggle('hidden', !showingPending || !pendingHasOrders);
     el.pendingEmpty?.classList.toggle('hidden', !showingPending || pendingHasOrders);
+    el.pendingBulkActions?.classList.toggle('hidden', !showingWaiting || selectedWaitingOrderIds.size === 0);
+    if (el.deleteSelectedWaitingOrdersBtn) {
+      el.deleteSelectedWaitingOrdersBtn.disabled = isSubmitting || selectedWaitingOrderIds.size === 0;
+      el.deleteSelectedWaitingOrdersBtn.textContent = `Xóa ${selectedWaitingOrderIds.size} đơn đã chọn`;
+    }
     if (!el.pendingTbody) return;
+
+    const pendingColumns = showingWaiting
+      ? ['', 'Nhà cung cấp', 'Nội dung đơn hàng', 'Công trình', 'Thao tác']
+      : ['Nhà cung cấp', 'Nội dung đơn hàng', 'Công trình', 'Link hóa đơn', 'Ngày đặt hàng', 'Thao tác'];
+    if (el.pendingThead) {
+      el.pendingThead.innerHTML = pendingColumns.map((name, index) =>
+        showingWaiting && index === 0
+          ? `<th><input type="checkbox" data-select-all-waiting aria-label="Chọn tất cả đơn chờ đặt hàng"
+              ${pendingOrders.length > 0 && pendingOrders.every((item) => selectedWaitingOrderIds.has(String(item.id))) ? 'checked' : ''}
+              ${isSubmitting ? 'disabled' : ''} /></th>`
+          : `<th>${name}</th>`
+      ).join('');
+    }
 
     const groupField = el.pendingGroupBy?.value === 'project_name' ? 'project_name' : 'supplier';
     const groupTitle = groupField === 'supplier' ? 'Nhà cung cấp' : 'Công trình';
@@ -3662,7 +4029,7 @@ function initOrdersPage() {
       .sort((a, b) => a.label.localeCompare(b.label, 'vi', { sensitivity: 'base' }))
       .map(({ label, items }) => `
         <tr class="order-group-row">
-          <td colspan="6">${groupTitle}: ${escapeHtml(label)} <span>(${items.length} đơn)</span></td>
+          <td colspan="${pendingColumns.length}">${groupTitle}: ${escapeHtml(label)} <span>(${items.length} đơn)</span></td>
         </tr>
         ${items.map((item) => {
           const invoiceUrl = getSafeInvoiceUrl(item.invoice_link);
@@ -3675,11 +4042,14 @@ function initOrdersPage() {
 
           return `
             <tr>
+              ${showingWaiting ? `<td><input type="checkbox" data-select-waiting="${escapeHtml(item.id)}"
+                aria-label="Chọn đơn ${escapeHtml(item.order_content || item.id)}"
+                ${selectedWaitingOrderIds.has(String(item.id)) ? 'checked' : ''} ${isSubmitting ? 'disabled' : ''} /></td>` : ''}
               <td class="col-supplier">${escapeHtml(item.supplier || '--')}</td>
               <td class="col-content">${escapeHtml(item.order_content || '--')}</td>
               <td>${escapeHtml(item.project_name || '--')}</td>
-              <td>${invoiceLink}</td>
-              <td class="col-date">${escapeHtml(orderDate)}</td>
+              ${showingWaiting ? '' : `<td>${invoiceLink}</td>
+              <td class="col-date">${escapeHtml(orderDate)}</td>`}
               <td class="col-actions">
                 <div class="row-actions">
                   <button type="button" class="icon-btn edit" data-id="${escapeHtml(item.id)}"
@@ -3694,6 +4064,41 @@ function initOrdersPage() {
       `)
       .join('');
     bindOrderRowActions(el.pendingTbody);
+  }
+
+  async function deleteSelectedWaitingOrders() {
+    if (isSubmitting || activeOrderTab !== 'waiting') return;
+    const ids = [...selectedWaitingOrderIds];
+    if (!ids.length) return;
+    const names = ids.map((id) => {
+      const item = ordersData.find((order) => String(order.id) === id);
+      return item ? `${item.order_content || item.id} (${item.supplier || 'NCC'})` : id;
+    });
+    if (!window.confirm(`Bạn có chắc muốn xóa ${ids.length} đơn chờ đặt hàng?\n\n${names.join('\n')}`)) return;
+
+    isSubmitting = true;
+    renderOrders();
+    hideAlert();
+    try {
+      const result = await postJson({ action: 'deleteWaitingOrders', ids });
+      const deleted = result.data?.deleted || [];
+      const failed = result.data?.failed || [];
+      if (deleted.length) {
+        selectedWaitingOrderIds.clear();
+      }
+      await loadOrdersAndInit();
+      if (result.status !== 'success') {
+        const details = failed.map((item) => `${item.id}: ${item.message}`).join(' ');
+        showAlert('error', `${result.message || 'Không thể xóa các đơn đã chọn.'}${details ? ` ${details}` : ''}`);
+      } else {
+        showAlert('success', result.message || `Đã xóa ${deleted.length} đơn hàng.`);
+      }
+    } catch (error) {
+      showAlert('error', `Lỗi xóa đơn hàng đã chọn: ${error.message || error}`);
+    } finally {
+      isSubmitting = false;
+      renderOrders();
+    }
   }
 
   function getSafeInvoiceUrl(rawUrl) {
@@ -3761,7 +4166,8 @@ function initOrdersPage() {
     el.editOrderId.value = item.id || '';
     const amt = Number(item.total_amount) || 0;
     el.editOrderValue.value = amt > 0 ? amt.toLocaleString('vi-VN') : '0';
-    el.editOrderDate.value = normalizeDateISO(item.order_date) || getTodayISO();
+    // Đơn chờ đặt hàng để trống ngày đặt, chỉ điền khi đã đặt thật.
+    el.editOrderDate.value = normalizeDateISO(item.order_date) || '';
     el.editDeliveryDate.value = normalizeDateISO(item.delivery_date) || '';
     el.editInvoiceLink.value = item.invoice_link || '';
     syncPreviewInvoiceBtn();
@@ -3897,8 +4303,12 @@ function initOrdersPage() {
     const projectName = el.editOrderProject.value.trim();
     const invoiceLink = el.editInvoiceLink.value.trim();
 
-    if (!supplier || !orderContent || !orderDate) {
-      showAlert('error', 'Vui lòng nhập nhà cung cấp, nội dung đơn hàng và ngày đặt.');
+    if (!supplier || !orderContent) {
+      window.alert('Vui lòng nhập nhà cung cấp và nội dung đơn hàng.');
+      return;
+    }
+    if (deliveryDate && !orderDate) {
+      window.alert('Đơn đã có ngày nhận thì cần điền cả ngày đặt.');
       return;
     }
 
@@ -3910,7 +4320,7 @@ function initOrdersPage() {
     }
     hideAlert();
 
-    const [, y, m] = orderDate.split('-');
+    const [y, m] = orderDate.split('-');
     const monthYear = y && m ? `${m}/${y}` : '';
 
     try {
@@ -3940,8 +4350,8 @@ function initOrdersPage() {
       }
 
       closeEditOrderModal();
-      showAlert('success', result.message || 'Đã cập nhật đơn hàng thành công!');
       await loadOrdersAndInit();
+      showAlert('success', result.message || 'Đã cập nhật đơn hàng thành công!');
     } catch (err) {
       closeEditOrderModal();
       showAlert('error', `Lỗi cập nhật đơn hàng: ${err.message || err}`);
@@ -3980,7 +4390,8 @@ function initOrdersPage() {
 
   el.orderTabs.forEach((tab) => {
     tab.addEventListener('click', () => {
-      activeOrderTab = tab.dataset.orderTab === 'pending' ? 'pending' : 'delivered';
+      activeOrderTab = tab.dataset.orderTab || 'delivered';
+      if (activeOrderTab !== 'waiting') selectedWaitingOrderIds.clear();
       el.orderTabs.forEach((orderTab) => {
         const isActive = orderTab === tab;
         orderTab.classList.toggle('active', isActive);
@@ -3989,6 +4400,26 @@ function initOrdersPage() {
       renderOrders();
     });
   });
+  el.pendingThead?.addEventListener('change', (event) => {
+    if (!event.target.matches('[data-select-all-waiting]')) return;
+    const pending = ordersData.filter((item) =>
+      !normalizeDateISO(item.delivery_date) && !normalizeDateISO(item.order_date)
+    );
+    pending.forEach((item) => {
+      const id = String(item.id);
+      if (event.target.checked) selectedWaitingOrderIds.add(id);
+      else selectedWaitingOrderIds.delete(id);
+    });
+    renderOrders();
+  });
+  el.pendingTbody?.addEventListener('change', (event) => {
+    const id = event.target.dataset.selectWaiting;
+    if (id === undefined) return;
+    if (event.target.checked) selectedWaitingOrderIds.add(String(id));
+    else selectedWaitingOrderIds.delete(String(id));
+    renderOrders();
+  });
+  el.deleteSelectedWaitingOrdersBtn?.addEventListener('click', deleteSelectedWaitingOrders);
   el.pendingGroupBy?.addEventListener('change', renderOrders);
 
   el.filterSupplier?.addEventListener('change', renderOrders);
@@ -4212,7 +4643,7 @@ function initOrderAddPage() {
       return;
     }
 
-    const [, y, m] = orderDate.split('-');
+    const [y, m] = orderDate.split('-');
     const monthYear = y && m ? `${m}/${y}` : '';
 
     if (submitBtn) {
@@ -4334,7 +4765,7 @@ function initPendingOrdersPage() {
       orderDate: normalizeDate(row.NgayDat ?? row.order_date),
       deliveryDate: normalizeDate(row.NgayNhan ?? row.delivery_date),
       invoiceLink: String(row.LinkHoaDoan ?? row.LinkHoaDon ?? row.invoice_link ?? '').trim()
-    })).filter((order) => !order.deliveryDate);
+    })).filter((order) => order.orderDate && !order.deliveryDate);
   }
 
   function renderOrders() {
@@ -5487,9 +5918,10 @@ function initCustomerDebtDetailPage() {
   if (getEl('detailTable'))      return initAccountDetailPage();
   if (getEl('transferForm'))     return initTransferPage();
   if (getEl('projectsOverviewPanel') && getEl('projectsProfitPanel')) {
+    let profit = null;
+    const projects = initProjectsPage({ onChanged: () => profit?.reload() });
+    profit = initProjectProfitPage({ onEdit: projects.edit, onDelete: projects.remove });
     initProjectManagementTabs();
-    initProjectsPage();
-    initProjectProfitPage();
     return;
   }
   if (getEl('projectProfitTableBody')) return initProjectProfitPage();

@@ -243,9 +243,9 @@
           <tr class="total"><td>Còn phải trả</td><td class="num">${remainingText(r)}</td></tr></tbody></table></div>
         <div>
           ${approved ? `
-            <p>${escapeHtml(r.approved_by)} duyệt lúc ${escapeHtml(r.approved_at)}.<br />Mã đơn hàng: ${escapeHtml(r.order_id)}</p>
+            <p>${r.imported ? 'Chuyển từ file lương cũ' : `${escapeHtml(r.approved_by)} duyệt lúc ${escapeHtml(r.approved_at)}`}.<br />Mã đơn hàng: ${escapeHtml(r.order_id)}</p>
             ${r.note ? `<p>Ghi chú: ${escapeHtml(r.note)}</p>` : ''}
-            <button class="btn danger" type="button" id="reopenBtn">Hủy duyệt</button>` : `
+            ${r.imported ? '' : '<button class="btn danger" type="button" id="reopenBtn">Hủy duyệt</button>'}` : `
             <form id="adjustForm">
               <label class="field">Thưởng, phụ cấp (đ)<input type="text" inputmode="numeric" name="bonus" value="${num(r.bonus)}" /></label>
               <label class="field">Khấu trừ (đ)<input type="text" inputmode="numeric" name="deduction" value="${num(r.deduction)}" /></label>

@@ -55,6 +55,13 @@
     .alert-box.success { display: block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
     .alert-box.error { display: block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
 
+    .alert-box { white-space: pre-line; }
+    .btn-info {
+      padding: 6px 10px; border-radius: 7px; border: 1px solid var(--primary);
+      background: #eff6ff; color: var(--primary); font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .btn-info:disabled { opacity: 0.5; cursor: not-allowed; }
+
     /* Filter Box */
     .filter-box {
       background: #f8fafc; border: 1px solid var(--border);
@@ -224,6 +231,26 @@
     }
     .btn-primary:hover:not(:disabled) { background: #1557b0; }
     .btn-primary:disabled { opacity: 0.65; cursor: not-allowed; }
+    .order-selection-card { max-width: 640px; }
+    .order-selection-note { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+    .order-selection-list {
+      max-height: 52vh; overflow-y: auto; border: 1px solid var(--border);
+      border-radius: 9px; margin-top: 10px;
+    }
+    .order-selection-item {
+      display: grid; grid-template-columns: 22px minmax(0, 1fr);
+      gap: 10px; align-items: start; padding: 11px 12px;
+      border-bottom: 1px solid var(--border); cursor: pointer;
+    }
+    .order-selection-item:last-child { border-bottom: 0; }
+    .order-selection-item input[type="checkbox"] { margin: 3px 0 0; }
+    .order-selection-supplier { display: block; font-size: 13.5px; font-weight: 700; }
+    .order-selection-supplier-input {
+      display: block; width: 100%; padding: 6px 8px; border: 1px solid var(--input-border);
+      border-radius: 6px; color: var(--text); font-size: 13.5px; font-weight: 700;
+    }
+    .order-selection-content { display: block; margin-top: 3px; color: var(--muted); font-size: 13px; }
+    .order-selection-summary { min-height: 18px; margin-top: 10px; color: var(--muted); font-size: 12.5px; }
 
     .main-tabs {
       display: flex; gap: 6px; margin-bottom: 16px; padding: 4px;
@@ -276,6 +303,7 @@
     .profit-state { padding: 20px 12px; color: var(--muted); text-align: center; }
     .profit-state.error { color: #991b1b; background: #fef2f2; border-radius: 8px; }
     @media (max-width: 700px) {
+      .main-tab { padding: 10px 6px; font-size: 13px; }
       .profit-filters { grid-template-columns: 1fr; }
       .profit-table-wrap { max-height: calc(100vh - 340px); }
     }
@@ -300,6 +328,11 @@
 
     <section id="projectsOverviewPanel" role="tabpanel" aria-labelledby="projectsOverviewTab">
     <div id="pageAlert" class="alert-box"></div>
+    <div class="filter-tabs" id="projectGroupTabs" role="tablist" aria-label="Nhóm công trình">
+      <button type="button" class="filter-chip active" role="tab" aria-selected="true" data-project-group="active">Đang triển khai</button>
+      <button type="button" class="filter-chip" role="tab" aria-selected="false" data-project-group="consulting">Đang tư vấn</button>
+      <button type="button" class="filter-chip" role="tab" aria-selected="false" data-project-group="cancelled">Đã hủy</button>
+    </div>
 
     <div class="filter-box">
       <div class="filter-tabs" id="quickFilterTabs">
@@ -309,9 +342,7 @@
       </div>
       <div class="filter-grid">
         <select id="filterStatus" class="filter-control" aria-label="Lọc theo trạng thái">
-          <option value="Đang triển khai" selected>Đang triển khai</option>
-          <option value="Đã bàn giao">Đã bàn giao</option>
-          <option value="Đã hủy">Đã hủy</option>
+          <option value="">Tất cả trạng thái</option>
         </select>
         <div class="filter-input-wrap">
           <input
@@ -342,13 +373,7 @@
     <div id="projectTableWrap" class="table-wrap hidden">
       <table class="project-table">
         <thead>
-          <tr>
-            <th>Tên công trình</th>
-            <th>Trạng thái</th>
-            <th>Tổng giá trị</th>
-            <th>Link báo giá</th>
-            <th>Thao tác</th>
-          </tr>
+          <tr id="projectTableHead"></tr>
         </thead>
         <tbody id="projectTableBody"></tbody>
       </table>
@@ -397,6 +422,7 @@
               <th class="num">Phát sinh</th>
               <th class="num">Lợi nhuận</th>
               <th class="num">% Lợi nhuận</th>
+              <th>Thao tác</th>
             </tr>
           </thead>
           <tbody id="projectProfitTableBody"></tbody>
@@ -413,7 +439,7 @@
         <button type="button" id="closeEditModalBtn" class="modal-close" aria-label="Đóng">×</button>
       </div>
 
-      <form id="editProjectForm">
+      <form id="editProjectForm" novalidate>
         <input type="hidden" id="editProjectId" />
         <input type="hidden" id="editRowNumber" />
 
@@ -474,6 +500,11 @@
         </div>
 
         <div class="form-field">
+          <label for="editProjectTotal">Tổng đơn</label>
+          <input type="text" id="editProjectTotal" inputmode="numeric" placeholder="0" />
+        </div>
+
+        <div class="form-field">
           <label for="editMapsLink">Link maps</label>
           <input
             type="url"
@@ -496,6 +527,27 @@
           <button type="submit" id="saveEditBtn" class="btn-primary">Lưu thay đổi</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <div id="projectOrderSelectionModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="projectOrderSelectionTitle">
+    <div class="modal-card order-selection-card">
+      <div class="modal-header">
+        <h2 id="projectOrderSelectionTitle">Chọn đơn hàng dự kiến</h2>
+        <button type="button" id="closeProjectOrderSelectionBtn" class="modal-close" aria-label="Đóng">×</button>
+      </div>
+      <p class="order-selection-note">Các đơn được nhóm theo nhà cung cấp. Bỏ chọn những đơn chưa muốn tạo.</p>
+      <label id="selectAllProjectOrdersLabel" class="order-selection-item">
+        <input type="checkbox" id="selectAllProjectOrders" checked />
+        <span><span class="order-selection-supplier">Chọn tất cả</span></span>
+      </label>
+      <div id="projectOrderCandidates" class="order-selection-list"></div>
+      <datalist id="projectOrderSupplierSuggestions"></datalist>
+      <div id="projectOrderSelectionSummary" class="order-selection-summary" aria-live="polite"></div>
+      <div class="modal-actions">
+        <button type="button" id="cancelProjectOrderSelectionBtn" class="btn-secondary">Đóng, chưa tạo</button>
+        <button type="button" id="createSelectedProjectOrdersBtn" class="btn-primary" disabled>Tạo đơn hàng</button>
+      </div>
     </div>
   </div>
 

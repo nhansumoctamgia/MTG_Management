@@ -72,6 +72,11 @@
       border: 1px solid var(--input-border); border-radius: 8px;
       background: #fff; color: var(--text); font-size: 13px;
     }
+    .pending-bulk-actions {
+      display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 10px;
+    }
+    .btn-delete-selected { background: var(--danger); }
+    .btn-delete-selected:hover { background: #b91c1c; }
     .order-table .order-group-row td {
       background: #eff6ff; color: var(--text); font-weight: 700;
     }
@@ -272,7 +277,14 @@
       <button type="button" class="order-tab active" id="deliveredOrdersTab" role="tab"
         aria-selected="true" aria-controls="deliveredOrdersPanel" data-order-tab="delivered">Đã giao</button>
       <button type="button" class="order-tab" id="pendingOrdersTab" role="tab"
-        aria-selected="false" aria-controls="pendingOrdersPanel" data-order-tab="pending">Đang chờ</button>
+        aria-selected="false" aria-controls="pendingOrdersPanel" data-order-tab="pending">Chờ giao</button>
+      <button type="button" class="order-tab" id="waitingOrdersTab" role="tab"
+        aria-selected="false" aria-controls="pendingOrdersPanel" data-order-tab="waiting">Chờ đặt hàng</button>
+    </div>
+
+    <div class="list-meta">
+      <span id="orderCountText">Đang tải danh sách đơn hàng...</span>
+      <button type="button" id="refreshOrdersBtn" class="btn-refresh">↻ Làm mới</button>
     </div>
 
     <section id="deliveredOrdersPanel" role="tabpanel" aria-labelledby="deliveredOrdersTab">
@@ -307,11 +319,6 @@
       </div>
     </div>
 
-    <div class="list-meta">
-      <span id="orderCountText">Đang tải danh sách đơn hàng...</span>
-      <button type="button" id="refreshOrdersBtn" class="btn-refresh">↻ Làm mới</button>
-    </div>
-
     <div id="orderTableWrap" class="table-wrap hidden">
       <table class="order-table">
         <thead>
@@ -340,23 +347,19 @@
           <option value="project_name">Công trình</option>
         </select>
       </div>
+      <div id="pendingBulkActions" class="pending-bulk-actions hidden">
+        <button type="button" id="deleteSelectedWaitingOrdersBtn" class="btn-add btn-delete-selected" disabled>Xóa đơn đã chọn</button>
+      </div>
       <div id="pendingOrderTableWrap" class="table-wrap hidden">
         <table class="order-table">
           <thead>
-            <tr>
-              <th>Nhà cung cấp</th>
-              <th>Nội dung đơn hàng</th>
-              <th>Công trình</th>
-              <th>Link hóa đơn</th>
-              <th>Ngày đặt hàng</th>
-              <th>Thao tác</th>
-            </tr>
+            <tr id="pendingOrderTableHead"></tr>
           </thead>
           <tbody id="pendingOrderTableBody"></tbody>
         </table>
       </div>
       <div id="pendingOrderEmpty" class="empty-state hidden">
-        Không có đơn hàng đang chờ nhận.
+        Không có đơn hàng nào.
       </div>
     </section>
   </div>
@@ -374,7 +377,15 @@
 
         <div class="form-field">
           <label for="editOrderSupplier">Nhà cung cấp</label>
-          <input type="text" id="editOrderSupplier" required />
+          <input
+            type="text"
+            id="editOrderSupplier"
+            list="editOrderSupplierSuggestions"
+            autocomplete="off"
+            required
+            placeholder="Nhập để tìm nhà cung cấp..."
+          />
+          <datalist id="editOrderSupplierSuggestions"></datalist>
         </div>
 
         <div class="form-field">
@@ -403,7 +414,7 @@
         <div class="two-col-grid">
           <div class="form-field">
             <label for="editOrderDate">Ngày đặt</label>
-            <input type="date" id="editOrderDate" required />
+            <input type="date" id="editOrderDate" />
           </div>
 
           <div class="form-field">
