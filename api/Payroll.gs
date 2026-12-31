@@ -738,7 +738,8 @@ function payrollDetail_(id) {
   let currentTotal = null;
   let settingsError = '';
   try {
-    currentTotal = payrollRecompute_(ss, row).total;
+    // Tháng cũ không có chấm công trong hệ thống nên không tính lại để so sánh.
+    if (!payrollImported_(row)) currentTotal = payrollRecompute_(ss, row).total;
     const settings = payrollSettings_(ss, payrollEmployees_(ss));
     days = days.map((d) => ({ ...d, rate: payrollDayRate_(settings, row.employee_name, d.date) }));
   } catch (err) {
@@ -814,11 +815,16 @@ function payrollOrderMonth_(order) {
   return (payrollDate_(order[3]) || payrollDate_(order[1])).slice(0, 7);
 }
 
+/** Dòng chuyển từ file lương cũ: đã duyệt nhưng gắn với đơn lương nhập tay, không phải đơn LUONG_... */
+function payrollImported_(row) {
+  return row.status === PAYROLL_APPROVED && row.order_id !== 'LUONG_' + row.id;
+}
+
 /**
- * Âm lương các tháng trước: tổng lương các tháng trước trừ tổng đã ứng, đã trả của các tháng đó.
- * Chỉ trả về số âm (đã nhận nhiều hơn lương), không thì 0.
+ * Số dư lương các tháng trước: tổng lương các tháng trước trừ tổng đã ứng, đã trả của các tháng đó.
+ * Âm là đã nhận nhiều hơn lương, dương là còn chưa trả hết.
  */
-function payrollOldNegative_(book, row) {
+function payrollOldBalance_(book, row) {
   const [mm, yyyy] = row.month.split('/');
   const before = `${yyyy}-${mm}`;
   const sum = (list, amount) => list.reduce((n, x) => n + payrollNumber_(amount(x)), 0);
@@ -827,7 +833,7 @@ function payrollOldNegative_(book, row) {
   const waiting = sum(book.rows.filter((r) => r.employee_id === row.employee_id && r.id.slice(0, 7) < before
     && r.status !== PAYROLL_APPROVED && !payrollManualOrders_(book.orders, r).length), (r) => r.total);
   const received = sum(book.payments.filter((p) => payrollSameName_(p.name, row.order_name) && p.month < before), (p) => p.amount);
-  return Math.min(0, Math.trunc(earned + waiting - received)) || 0;
+  return Math.trunc(earned + waiting - received) || 0;
 }
 
 function payrollOrders_() {
@@ -851,7 +857,7 @@ function payrollView_(book, row) {
   const manual = row.status === PAYROLL_APPROVED ? [] : payrollManualOrders_(book.orders, row);
   const manual_total = manual.reduce((n, o) => n + payrollNumber_(o[6]), 0);
   const paid = payrollPaid_(book, manual.length ? { ...row, total: manual_total } : row);
-  return { ...payrollPublic_(row), ...paid, has_manual: manual.length > 0, manual_total };
+  return { ...payrollPublic_(row), ...paid, has_manual: manual.length > 0, manual_total, imported: payrollImported_(row) };
 }
 
 /** Các khoản chi thuộc lương tháng của dòng này. */
@@ -866,9 +872,13 @@ function payrollPaid_(book, row) {
   const sum = (kind) => mine.filter((p) => p.kind === kind).reduce((n, p) => n + p.amount, 0);
   const salary_advance = sum('advance');
   const salary_paid = sum('paid');
-  const old_negative = payrollOldNegative_(book, row);
+  const oldBalance = payrollOldBalance_(book, row);
+  const old_negative = Math.min(0, oldBalance);
   const after_advance = row.total + old_negative - salary_advance;
-  return { salary_advance, salary_paid, old_negative, after_advance, remaining: after_advance - salary_paid };
+  let remaining = after_advance - salary_paid;
+  // Trả dồn: phần trả dư của tháng này là trả cho các tháng trước còn thiếu, không phải âm lương.
+  if (remaining < 0 && oldBalance > 0) remaining = Math.min(0, remaining + oldBalance);
+  return { salary_advance, salary_paid, old_negative, after_advance, remaining };
 }
 
 /** Ghi tiền ứng và âm tháng cũ vào dòng lương để xem được ngay trên trang "Bảng Lương". */
@@ -960,6 +970,7 @@ function payrollReopen_(payload) {
   const sheet = payrollSheet_(ss);
   const row = payrollFind_(sheet, payload.id);
   if (row.status !== PAYROLL_APPROVED) throw new Error('Bảng lương này chưa được duyệt.');
+  if (payrollImported_(row)) throw new Error('Bảng lương này chuyển từ file cũ nên không hủy duyệt được.');
   const orderSheet = getOrCreateOrdersSheet();
   const orderRow = payrollOrderRow_(orderSheet, 'LUONG_' + row.id);
   if (orderRow !== -1) orderSheet.deleteRow(orderRow);

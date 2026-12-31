@@ -989,6 +989,7 @@ function getProjectsList() {
       customer_name: String(r.khachhang || r['khách hàng'] || r.customer_name || '').trim(),
       address: String(r.diachi || r['địa chỉ'] || r.address || '').trim(),
       maps_link: String(r.maplink || r.maps_link || r['map link'] || '').trim(),
+      info_link: String(r.infolink || '').trim(),
       quote_link: String(r.quotelink || r.quote_link || r['quote link'] || '').trim(),
       total_value: parseSheetNumber(r.tonggiatri ?? r.total_value ?? 0),
       created_by: String(r.nguoitao || r.created_by || '').trim(),
@@ -1137,6 +1138,10 @@ function handleUpdateProject(payload) {
     if (idx !== -1) rowValues[idx] = val;
   };
 
+  // Khách vừa chốt: website sẽ gọi tiếp createProjectInfo để tạo file và các đơn chờ đặt.
+  const statusIdx = headers.findIndex((h) => ['status', 'trạng thái', 'trangthai'].includes(h));
+  const isStarting = statusIdx !== -1 && isProjectStarting_(rowValues[statusIdx], status);
+
   setByAliases(['khachhang', 'khách hàng', 'customer_name'], customerName);
   setByAliases(['project_name', 'name'], projectName);
   if (status) setByAliases(['status', 'trạng thái', 'trangthai'], status);
@@ -1154,7 +1159,8 @@ function handleUpdateProject(payload) {
 
   return jsonResponse({
     status: 'success',
-    message: 'Đã cập nhật thông tin công trình thành công!'
+    message: 'Đã cập nhật thông tin công trình thành công!',
+    data: { is_starting: isStarting }
   });
 }
 

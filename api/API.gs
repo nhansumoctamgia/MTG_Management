@@ -169,9 +169,11 @@ function doGet(e) {
 
 function doPost(e) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-
+  let lockAcquired = false;
   try {
+    lock.waitLock(10000);
+    lockAcquired = true;
+
     const rawBody = e && e.postData ? e.postData.contents : '{}';
     const payload = JSON.parse(rawBody);
     const action = payload.action || '';
@@ -209,6 +211,14 @@ function doPost(e) {
       return handleUpdateProject(payload);
     }
 
+    if (action === 'createProjectInfo') {
+      return handleCreateProjectInfo(payload);
+    }
+
+    if (action === 'createWaitingOrders') {
+      return handleCreateWaitingOrders(payload);
+    }
+
     if (action === 'deleteProject') {
       return handleDeleteProject(payload);
     }
@@ -228,6 +238,10 @@ function doPost(e) {
 
     if (action === 'deleteOrder') {
       return handleDeleteOrder(payload);
+    }
+
+    if (action === 'deleteWaitingOrders') {
+      return handleDeleteWaitingOrders(payload);
     }
 
     if (action === 'recalculateDebtsSummary') {
@@ -314,10 +328,22 @@ function doPost(e) {
       message: 'Đã lưu chấm công mới'
     });
   } catch (err) {
-    return jsonResponse({ status: 'error', message: err.toString() });
+    const message = String(err && err.message || err);
+    if (/lock|khóa/i.test(message)) {
+      return jsonResponse({
+        status: 'error',
+        message: 'Hệ thống đang xử lý yêu cầu khác. Dữ liệu chưa được lưu; vui lòng đợi một chút rồi thử lại.'
+      });
+    }
+    return jsonResponse({ status: 'error', message });
   } finally {
-    // Ghi xong hẳn rồi mới nhả khóa, để người nhập kế tiếp thấy ngay nhà cung cấp vừa thêm.
-    SpreadsheetApp.flush();
-    lock.releaseLock();
+    if (lockAcquired) {
+      try {
+        // Ghi xong hẳn rồi mới nhả khóa, để người nhập kế tiếp thấy ngay nhà cung cấp vừa thêm.
+        SpreadsheetApp.flush();
+      } finally {
+        lock.releaseLock();
+      }
+    }
   }
 }

@@ -310,9 +310,12 @@ function handleUpdateOrder(payload) {
   const projectName = String(payload.CongTrinh || payload.project_name || '').trim();
   const invoiceLink = String(payload.LinkHoaDoan ?? payload.invoice_link ?? '').trim();
 
-  if (orderDate) sheet.getRange(targetRow, 2).setValue(orderDate);
+  // Có gửi ngày đặt thì ghi đúng như vậy, kể cả để trống (đơn chờ đặt hàng).
+  const hasOrderDate = Object.prototype.hasOwnProperty.call(payload, 'NgayDat') ||
+    Object.prototype.hasOwnProperty.call(payload, 'order_date');
+  if (hasOrderDate) sheet.getRange(targetRow, 2).setValue(orderDate);
   sheet.getRange(targetRow, 3).setValue(deliveryDate);
-  if (monthYear) sheet.getRange(targetRow, 4).setValue(monthYear);
+  if (monthYear || hasOrderDate) sheet.getRange(targetRow, 4).setValue(monthYear);
   if (Object.prototype.hasOwnProperty.call(payload, 'NhaCungCap') ||
       Object.prototype.hasOwnProperty.call(payload, 'supplier')) {
     sheet.getRange(targetRow, 5).setValue(resolveSupplier_(payload.NhaCungCap ?? payload.supplier).name);
@@ -321,7 +324,7 @@ function handleUpdateOrder(payload) {
       Object.prototype.hasOwnProperty.call(payload, 'order_content')) {
     sheet.getRange(targetRow, 6).setValue(String(payload.NoiDung ?? payload.order_content ?? '').trim());
   }
-  sheet.getRange(targetRow, 7).setValue(amount);
+  sheet.getRange(targetRow, 7).setValue(amount > 0 || orderDate ? amount : '');
   sheet.getRange(targetRow, 8).setValue(projectName);
   if (Object.prototype.hasOwnProperty.call(payload, 'PhanLoai') ||
       Object.prototype.hasOwnProperty.call(payload, 'category')) {
@@ -343,7 +346,6 @@ function handleDeleteOrder(payload) {
       message: 'Thiếu mã đơn hàng (id).'
     });
   }
-
   const sheet = getOrCreateOrdersSheet();
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) {
@@ -367,5 +369,59 @@ function handleDeleteOrder(payload) {
   return jsonResponse({
     status: 'error',
     message: 'Không tìm thấy đơn hàng để xóa.'
+  });
+}
+
+function handleDeleteWaitingOrders(payload) {
+  const ids = Array.isArray(payload.ids)
+    ? Array.from(new Set(payload.ids.map((id) => String(id || '').trim()).filter(Boolean)))
+    : [];
+  if (!ids.length) return jsonResponse({ status: 'error', message: 'Hãy chọn ít nhất một đơn hàng.' });
+
+  const sheet = getOrCreateOrdersSheet();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return jsonResponse({ status: 'error', message: 'Không tìm thấy các đơn hàng đã chọn.' });
+  }
+  const values = sheet.getRange(2, 1, lastRow - 1, 3).getValues();
+  const rowsById = new Map();
+  values.forEach((row, index) => {
+    const id = String(row[0] || '').trim();
+    if (!id) return;
+    if (!rowsById.has(id)) rowsById.set(id, []);
+    rowsById.get(id).push({ rowNumber: index + 2, orderDate: row[1], deliveryDate: row[2] });
+  });
+
+  const selected = ids.map((id) => ({ id, rows: rowsById.get(id) || [] }));
+  const invalid = selected.filter(({ rows }) =>
+    rows.length !== 1 || String(rows[0].orderDate || '').trim() || String(rows[0].deliveryDate || '').trim()
+  );
+  if (invalid.length) {
+    return jsonResponse({
+      status: 'error',
+      message: `Không xóa được. Đơn đã chọn không còn ở trạng thái "Chờ đặt hàng" hoặc mã không hợp lệ: ${invalid.map(({ id }) => id).join(', ')}. Hãy tải lại danh sách.`
+    });
+  }
+
+  const deleted = [];
+  const failed = [];
+  selected.map(({ id, rows }) => ({ id, rowNumber: rows[0].rowNumber }))
+    .sort((a, b) => b.rowNumber - a.rowNumber)
+    .forEach(({ id, rowNumber }) => {
+      try {
+        sheet.deleteRow(rowNumber);
+        deleted.push(id);
+      } catch (error) {
+        failed.push({ id, message: error.message || String(error) });
+      }
+    });
+
+  const message = failed.length
+    ? `Đã xóa ${deleted.length}/${ids.length} đơn hàng; ${failed.length} đơn chưa xóa được.`
+    : `Đã xóa ${deleted.length} đơn hàng chờ đặt hàng.`;
+  return jsonResponse({
+    status: failed.length ? 'error' : 'success',
+    message,
+    data: { deleted, failed }
   });
 }

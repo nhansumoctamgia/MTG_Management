@@ -51,7 +51,8 @@ function getProjectProfitCategoryGroup(category, categoryGroups) {
 
 function getProjectProfitProjects() {
   return getSheetRecords(SHEET_PROJECTS)
-    .map((row) => ({
+    .map((row, idx) => ({
+      row_number: idx + 2,
       project_id: String(row.project_id || row.id || '').trim(),
       project_name: String(row.project_name || row['tên công trình'] || row.name || '').trim(),
       status: String(row.status || row['trạng thái'] || '').trim(),
@@ -112,6 +113,7 @@ function buildProjectProfitSummary(projects, orders, categoryGroups) {
     };
 
     return {
+      row_number: project.row_number,
       project_id: project.project_id,
       project_name: project.project_name,
       status: project.status,
