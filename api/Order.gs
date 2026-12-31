@@ -92,19 +92,21 @@ function handleInsertOrder(payload) {
   const amount = parseSheetNumber(payload.GiaTri ?? payload.total_amount ?? 0);
   const projectName = String(payload.CongTrinh || payload.project_name || '').trim();
   const category = String(payload.PhanLoai || payload.category || '').trim();
-  const todayISO = Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd');
-  const orderDate = formatSheetDateISO(payload.NgayDat || payload.order_date) || todayISO;
+  const rawOrderDate = String(payload.NgayDat || payload.order_date || '').trim();
+  const orderDate = rawOrderDate ? formatSheetDateISO(rawOrderDate) : '';
   const deliveryDate = formatSheetDateISO(payload.NgayNhan || payload.delivery_date);
-  const monthYear = String(payload.ThangDat || payload.month_year || '').trim() || formatMonthYear(orderDate);
+  const monthYear = String(payload.ThangDat || payload.month_year || '').trim() ||
+    (orderDate ? formatMonthYear(orderDate) : '');
   const createdBy = String(payload.NguoiNhap || payload.created_by || 'Admin').trim();
   const createdAt = typeof formatNowTimestamp === 'function'
     ? formatNowTimestamp()
     : Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
 
-  if (!supplier || !content || amount <= 0) {
+  if (!supplier || !content || amount < 0 ||
+      (rawOrderDate && !/^\d{4}-\d{2}-\d{2}$/.test(orderDate))) {
     return jsonResponse({
       status: 'error',
-      message: 'Vui lòng nhập đầy đủ Nhà cung cấp, Nội dung đơn và Tổng giá trị (> 0).'
+      message: 'Vui lòng nhập Nhà cung cấp và Nội dung đơn; Tổng giá trị không được âm và Ngày đặt (nếu có) phải hợp lệ.'
     });
   }
 
@@ -125,7 +127,7 @@ function handleInsertOrder(payload) {
     monthYear,
     supplierName,
     content,
-    amount,
+    amount > 0 ? amount : '',
     projectName,
     category,
     invoiceLink,

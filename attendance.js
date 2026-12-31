@@ -1157,8 +1157,8 @@ function initOrderPage() {
     hideMsg();
 
     const totalAmount = parseVND(el.totalAmountDisplay.value);
-    if (totalAmount <= 0) {
-      showMsg('Vui lòng nhập tổng giá trị lớn hơn 0.', 'error');
+    if (totalAmount < 0) {
+      showMsg('Tổng giá trị không được âm.', 'error');
       return;
     }
 
@@ -1199,7 +1199,7 @@ function initOrderPage() {
       action: 'insertOrder',
       supplier: el.supplier.value.trim(),
       order_content: el.orderContent.value.trim(),
-      total_amount: totalAmount,
+      total_amount: totalAmount > 0 ? totalAmount : '',
       order_date: el.orderDate.value,
       delivery_date: el.deliveryDate.value,
       project_name: el.projectName.value,
@@ -4623,7 +4623,7 @@ function initOrderAddPage() {
     const totalAmount = parseVND(totalValueInput?.value);
     const projectName = projectSelect?.value.trim() || '';
     const category = categorySelect?.value.trim() || '';
-    const orderDate = orderDateInput?.value || getTodayISO();
+    const orderDate = orderDateInput?.value || '';
     const deliveryDate = deliveryDateInput?.value || '';
 
     if (!supplier) {
@@ -4634,8 +4634,8 @@ function initOrderAddPage() {
       showStatus('error', 'Vui lòng nhập nội dung đơn hàng.');
       return;
     }
-    if (totalAmount <= 0) {
-      showStatus('error', 'Vui lòng nhập tổng giá trị lớn hơn 0.');
+    if (totalAmount < 0) {
+      showStatus('error', 'Tổng giá trị không được âm.');
       return;
     }
     if (!category) {
@@ -4665,8 +4665,8 @@ function initOrderAddPage() {
       supplier,
       NoiDung: orderContent,
       order_content: orderContent,
-      GiaTri: totalAmount,
-      total_amount: totalAmount,
+      GiaTri: totalAmount > 0 ? totalAmount : '',
+      total_amount: totalAmount > 0 ? totalAmount : '',
       CongTrinh: projectName,
       project_name: projectName,
       PhanLoai: category,
